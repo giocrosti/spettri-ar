@@ -1,3 +1,4 @@
+import Dispatch
 import Foundation
 import simd
 
@@ -60,6 +61,9 @@ public struct GhostCloth: Sendable {
 
     public static let headCenter = SIMD3<Float>(0, 1.50, 0.03)
     public static let sheetExtent: Float = 1.35
+    /// Quanto resta della larghezza naturale. Si stringe la figura gia' simulata:
+    /// rimpicciolendo corpo e stoffa l'orlo si riapre e il guadagno sparisce.
+    public static let slimness: Float = 0.8
     private static let headRadius: Float = 0.158
     private static let substeps = 5
     private static let maxSpeed: Float = 4
@@ -70,6 +74,8 @@ public struct GhostCloth: Sendable {
     public private(set) var positions: [SIMD3<Float>]
     public private(set) var normals: [SIMD3<Float>]
     public private(set) var collapsed = false
+    /// La stoffa come la vede la simulazione, prima di essere stretta.
+    private var simulated: [SIMD3<Float>]
     private var previous: [SIMD3<Float>]
     private var velocities: [SIMD3<Float>]
     private let pins: [SIMD3<Float>]
@@ -173,6 +179,7 @@ public struct GhostCloth: Sendable {
 
         self.rest = rest
         self.positions = points
+        self.simulated = points
         self.previous = points
         self.velocities = [SIMD3<Float>](repeating: .zero, count: count)
         self.normals = [SIMD3<Float>](repeating: [0, 1, 0], count: count)
@@ -181,6 +188,7 @@ public struct GhostCloth: Sendable {
         self.links = links
         self.triangles = triangles
         self.body = Self.capsules(pose)
+        narrow()
         updateNormals()
     }
 
@@ -190,8 +198,9 @@ public struct GhostCloth: Sendable {
     /// Spinta locale del proiettile, attenuata con la distanza dal foro.
     public mutating func push(at point: SIMD3<Float>, velocity: SIMD3<Float>, radius: Float = 0.24) {
         guard radius > 0 else { return }
-        for k in positions.indices {
-            let distance = simd_distance(positions[k], point)
+        let wide = point + sideways(point, 1 / Self.slimness - 1)
+        for k in simulated.indices {
+            let distance = simd_distance(simulated[k], wide)
             guard distance < radius else { continue }
             velocities[k] += velocity * (1 - distance / radius)
         }
@@ -202,10 +211,10 @@ public struct GhostCloth: Sendable {
         let h = min(dt, 1.0 / 30) / Float(Self.substeps)
         let target = Self.capsules(next)
         // Copie locali: i buffer mutabili non possono convivere con altri accessi a self.
-        var x = positions
+        var x = simulated
         var p = previous
         var v = velocities
-        positions = []
+        simulated = []
         previous = []
         velocities = []
         let settings = Step(h: h, clock: time, dead: collapsed, from: pose, to: next, floor: floor)
@@ -217,13 +226,48 @@ public struct GhostCloth: Sendable {
                 }
             }
         }
-        positions = x
+        simulated = x
         previous = p
         velocities = v
         time += h * Float(Self.substeps)
         body = target
         pose = next
+        narrow()
         updateNormals()
+    }
+
+    /// Un passo per ogni lenzuolo, ognuno su un core: e' il conto piu' caro del fotogramma.
+    public static func stepAll(_ cloths: inout [GhostCloth], dt: Float, poses: [GhostPose], floor: Float) {
+        precondition(cloths.count == poses.count)
+        guard cloths.count > 1 else {
+            if !cloths.isEmpty { cloths[0].step(dt, pose: poses[0], floor: floor) }
+            return
+        }
+        cloths.withUnsafeMutableBufferPointer { buffer in
+            // Ogni indice tocca solo il proprio lenzuolo.
+            nonisolated(unsafe) let sheets = buffer
+            DispatchQueue.concurrentPerform(iterations: sheets.count) { index in
+                sheets[index].step(dt, pose: poses[index], floor: floor)
+            }
+        }
+    }
+
+    /// Sfasa il vento: copie dello stesso lenzuolo ondeggerebbero all'unisono.
+    public mutating func desynchronize(_ seconds: Float) { time += seconds }
+
+    /// Spostamento lungo le spalle, in proporzione alla distanza dall'asse del corpo.
+    private func sideways(_ point: SIMD3<Float>, _ amount: Float) -> SIMD3<Float> {
+        let axis = SIMD3<Float>(cos(pose.yaw), 0, -sin(pose.yaw))
+        return axis * (simd_dot(point - pose.position, axis) * amount)
+    }
+
+    private mutating func narrow() {
+        let axis = SIMD3<Float>(cos(pose.yaw), 0, -sin(pose.yaw))
+        let center = pose.position
+        for k in simulated.indices {
+            let point = simulated[k]
+            positions[k] = point + axis * (simd_dot(point - center, axis) * (Self.slimness - 1))
+        }
     }
 
     private struct Step {
@@ -370,7 +414,7 @@ public struct GhostCloth: Sendable {
     /// Allungamento massimo dei legami strutturali, per i test.
     var worstStretch: Float {
         links.filter { $0.stretch == 1 }
-            .map { simd_distance(positions[$0.a], positions[$0.b]) / $0.length }.max() ?? 1
+            .map { simd_distance(simulated[$0.a], simulated[$0.b]) / $0.length }.max() ?? 1
     }
 
     private mutating func updateNormals() {

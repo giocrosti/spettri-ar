@@ -55,8 +55,9 @@ final class GhostVisual {
     private var mouthOpen: Float = 0
     private let floor: Float
 
-    init(pose: GhostPose, floor: Float) throws {
-        self.floor = floor
+    /// Un lenzuolo gia' a riposo, da copiare per tutto il gruppo: prepararne uno
+    /// per fantasma allungherebbe l'attesa a ogni partita.
+    static func restingCloth(pose: GhostPose, floor: Float) -> GhostCloth {
         #if DEBUG
         // Senza ottimizzazioni la griglia piena non reggerebbe il simulatore.
         let side = 25
@@ -65,6 +66,11 @@ final class GhostVisual {
         #endif
         var cloth = GhostCloth(side: side, pose: pose)
         cloth.settle(pose: pose, floor: floor, seconds: 1)
+        return cloth
+    }
+
+    init(cloth: GhostCloth, floor: Float) throws {
+        self.floor = floor
         self.cloth = cloth
 
         eyePatches = Self.eyes.map {
@@ -110,7 +116,7 @@ final class GhostVisual {
             var dark = UnlitMaterial()
             dark.color = .init(tint: .white, texture: .init(shade))
             dark.blending = .transparent(opacity: .init(floatLiteral: 1))
-            shadow.model = ModelComponent(mesh: .generatePlane(width: 1.5, depth: 1.5), materials: [dark])
+            shadow.model = ModelComponent(mesh: .generatePlane(width: 1.25, depth: 1.25), materials: [dark])
         }
         shadow.name = "ghostSurface"
 
@@ -125,8 +131,9 @@ final class GhostVisual {
         upload(menace: 0)
     }
 
-    func step(_ dt: Float, ghost: Ghost) {
-        cloth.step(dt, pose: ghost.pose, floor: floor)
+    /// La stoffa la muove GhostTrial, per tutti i fantasmi insieme.
+    func step(_ dt: Float, ghost: Ghost, cloth next: GhostCloth) {
+        cloth = next
         mouthOpen += (max(0.12, ghost.menace) - mouthOpen) * (1 - exp(-10 * dt))
     }
 

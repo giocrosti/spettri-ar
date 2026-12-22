@@ -17,6 +17,8 @@ struct GhostTrialState: Equatable {
     var reload: Float = 0
     var health = 100
     var kills = 0
+    var total = 1
+    var aiming = false
     var onTarget = false
     var hitSequence = 0
     var hitWasHead = false
@@ -25,12 +27,13 @@ struct GhostTrialState: Equatable {
     var bearing: Double?
 }
 
-/// Prova giocabile con un solo fantasma: scansione, scelta dell'ingresso,
+/// Prova giocabile con un gruppo di fantasmi: scansione, scelta dell'ingresso,
 /// avvicinamento, manata e due colpi di pistola per eliminarlo.
 @MainActor
 final class GhostTrial: ObservableObject {
     @Published private(set) var state = GhostTrialState()
     @Published var gateKind = GhostGate.Kind.door
+    @Published var groupSize = 3
 
     let virtual: Bool
     private let capabilities = ScanCapabilities()
@@ -49,15 +52,20 @@ final class GhostTrial: ObservableObject {
     private var marker: AnchorEntity?
     private var gate: GhostGate?
     private var gateVisual: GhostGateVisual?
-    private var ghost: Ghost?
-    private var visual: GhostVisual?
+    private var pack: GhostPack?
+    private var visuals: [GhostVisual] = []
     private var gun = Sidearm()
     private var health = SurvivorHealth()
     private var nextMoan: TimeInterval = 0
     private var now: TimeInterval = 0
     private var draft = GhostTrialState()
 
-    init(virtual: Bool) { self.virtual = virtual }
+    init(virtual: Bool) {
+        self.virtual = virtual
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("-SingleGhost") { groupSize = 1 }
+        #endif
+    }
 
     private var world: (any WorldQueries)? {
         if let room { return room }
@@ -195,7 +203,7 @@ final class GhostTrial: ObservableObject {
         marker?.removeFromParent()
         marker = nil
         gateVisual?.remove()
-        let visual = GhostGateVisual(gate: gate)
+        let visual = GhostGateVisual(gate: gate, virtual: virtual)
         if let view { visual.show(in: view) }
         gateVisual = visual
         draft.stage = .ready
@@ -207,18 +215,26 @@ final class GhostTrial: ObservableObject {
     func startGhost() {
         guard let gate, let view, [.ready, .won, .lost].contains(draft.stage) else { return }
         clearMatch()
-        let ghost = Ghost(gate: gate)
-        guard let visual = try? GhostVisual(pose: ghost.pose, floor: gate.center.y) else {
+        let pack = GhostPack(gate: gate, count: groupSize)
+        let resting = GhostVisual.restingCloth(pose: pack.members[0].pose, floor: gate.center.y)
+        guard let created = try? pack.members.indices.map({ (index: Int) throws -> GhostVisual in
+            var cloth = resting
+            cloth.desynchronize(Float(index) * 2.3)
+            return try GhostVisual(cloth: cloth, floor: gate.center.y)
+        }) else {
             draft.message = "Impossibile creare il fantasma su questo dispositivo."
             publish()
             return
         }
-        view.scene.addAnchor(visual.root)
+        for (index, visual) in created.enumerated() {
+            visual.root.isEnabled = index < pack.entered
+            view.scene.addAnchor(visual.root)
+        }
         #if targetEnvironment(simulator)
-        SimulatorProjection.ghost = visual
+        SimulatorProjection.ghosts = created
         #endif
-        self.ghost = ghost
-        self.visual = visual
+        self.pack = pack
+        visuals = created
         gun = Sidearm()
         health = SurvivorHealth()
         gateVisual?.setMasking(true)
@@ -227,17 +243,30 @@ final class GhostTrial: ObservableObject {
         nextMoan = now + 0.4
         clock = SimulationClock()
         draft.stage = .playing
+        draft.kills = 0
+        draft.total = pack.members.count
         draft.message = "Qualcosa sta entrando…"
         publish()
     }
 
     private func clearMatch() {
         rig.disconnect()
-        visual?.remove()
-        visual = nil
-        ghost = nil
+        for visual in visuals { visual.remove() }
+        visuals = []
+        #if targetEnvironment(simulator)
+        SimulatorProjection.ghosts = []
+        #endif
+        pack = nil
+        draft.aiming = false
         draft.bearing = nil
         draft.onTarget = false
+    }
+
+    func setAiming(_ aiming: Bool) {
+        guard draft.stage == .playing || !aiming, draft.aiming != aiming else { return }
+        draft.aiming = aiming
+        if aiming { haptics.play(.slide) }
+        publish()
     }
 
     func reload() {
@@ -247,7 +276,7 @@ final class GhostTrial: ObservableObject {
     }
 
     func fire() {
-        guard draft.stage == .playing, draft.tracking, ghost != nil, let ray = centerRay() else { return }
+        guard draft.stage == .playing, draft.tracking, pack != nil, var ray = centerRay() else { return }
         switch gun.fire() {
         case .busy: return
         case .empty:
@@ -260,37 +289,44 @@ final class GhostTrial: ObservableObject {
         audio.play(.p9)
         haptics.play(.p9)
         rig.fire(empty: gun.ammo == 0)
+        let angles = gun.deviation(aiming: draft.aiming) * (Float.pi / 180)
+        ray.direction = deviate(ray.direction, by: angles)
         if let target = target(on: ray) {
             let point = ray.origin + ray.direction * target.distance
             let damage = gun.spec.damage * gun.spec.damageMultiplier(at: target.distance)
-            let killed = ghost?.hit(damage: damage, head: target.head) ?? false
-            visual?.shot(at: point, direction: ray.direction)
+            let killed = pack?.hit(target.member, damage: damage, head: target.head) ?? false
+            visuals[target.member].shot(at: point, direction: ray.direction)
             audio.confirmHit()
             draft.hitSequence += 1
             draft.hitWasHead = target.head
             if killed {
-                visual?.die()
+                visuals[target.member].die()
                 audio.play(.ghostDeath, at: point)
                 haptics.play(.destroyed)
-                gateVisual?.setMasking(false)
                 draft.kills += 1
-                draft.message = "Eliminato"
+                let left = draft.total - draft.kills
+                draft.message = left == 0 ? "Eliminato" : left == 1 ? "Eliminato. Ne resta uno." : "Eliminato. Ne restano \(left)."
             }
         }
         if gun.ammo == 0 && GamePreferences.shared.automaticReload { reload() }
         publish()
     }
 
-    private func target(on ray: (origin: SIMD3<Float>, direction: SIMD3<Float>)) -> (distance: Float, head: Bool)? {
-        guard let ghost, let hit = ghost.intersection(origin: ray.origin, direction: ray.direction,
+    private func target(on ray: (origin: SIMD3<Float>, direction: SIMD3<Float>)) -> (member: Int, distance: Float, head: Bool)? {
+        guard let hit = pack?.intersection(origin: ray.origin, direction: ray.direction,
                                                       range: gun.spec.range) else { return nil }
-        let point = ray.origin + ray.direction * hit.distance
-        // Finche' e' dentro il muro non si puo' colpire.
-        if ghost.phase == .emerging && ghost.gate.side(of: point) < 0 { return nil }
         let surface = world?.cameraSurface(origin: ray.origin, direction: ray.direction, length: hit.distance)
         // Piccola tolleranza: la mesh del LiDAR sborda di qualche centimetro.
         if let surface, surface < hit.distance - 0.12 { return nil }
         return hit
+    }
+
+    private func deviate(_ forward: SIMD3<Float>, by angles: SIMD2<Float>) -> SIMD3<Float> {
+        let matrix = room?.cameraMatrix ?? view?.cameraTransform.matrix ?? matrix_identity_float4x4
+        let x = matrix.columns.0, y = matrix.columns.1
+        let side = SIMD3<Float>(x.x, x.y, x.z) * tan(angles.x)
+        let rise = SIMD3<Float>(y.x, y.y, y.z) * tan(angles.y)
+        return simd_normalize(forward + side + rise)
     }
 
     private func centerRay() -> (origin: SIMD3<Float>, direction: SIMD3<Float>)? {
@@ -333,38 +369,56 @@ final class GhostTrial: ObservableObject {
     }
 
     private func advance(steps: Int, camera: simd_float4x4) {
-        guard var ghost, let visual, let world else { return }
+        guard var pack, let world, let floor = gate?.center.y else { return }
         let dt = Float(SimulationClock.step)
         let player = SIMD3<Float>(camera.columns.3.x, camera.columns.3.y, camera.columns.3.z)
-        let floor = ghost.gate.center.y
         for _ in 0..<steps {
-            let events = ghost.update(dt, player: player) { point in
+            let events = pack.update(dt, player: player) { point in
                 // Due quote: sopra i tavolini bassi e all'altezza del petto.
                 world.overlaps([point.x, floor + 0.62, point.y], radius: 0.22) ||
                     world.overlaps([point.x, floor + 1.25, point.y], radius: 0.22)
             }
-            visual.step(dt, ghost: ghost)
+            // Chi e' ancora fuori o gia' svanito non costa niente.
+            let moving = (0..<pack.entered).filter { pack.members[$0].phase != .gone }
+            var cloths = moving.map { visuals[$0].cloth }
+            GhostCloth.stepAll(&cloths, dt: dt, poses: moving.map { pack.members[$0].pose }, floor: floor)
+            for (cloth, index) in zip(cloths, moving) { visuals[index].step(dt, ghost: pack.members[index], cloth: cloth) }
             gun.update(dt)
             if draft.stage == .playing { health.update(dt) }
-            for event in events { react(to: event, at: ghost.pose.position + [0, 1.4, 0]) }
+            for (member, event) in events { react(to: event, at: pack.members[member].pose.position + [0, 1.4, 0]) }
         }
-        visual.render(ghost: ghost)
-        self.ghost = ghost
+        for index in 0..<pack.entered {
+            visuals[index].root.isEnabled = pack.members[index].phase != .gone
+            if visuals[index].root.isEnabled { visuals[index].render(ghost: pack.members[index]) }
+        }
+        self.pack = pack
+        gateVisual?.setMasking(pack.entering)
+        if pack.finished && draft.stage == .playing { finish(.won) }
+        let present = pack.members.prefix(pack.entered).filter(\.alive)
         #if DEBUG && targetEnvironment(simulator)
-        if ProcessInfo.processInfo.arguments.contains("-GhostTest"), ghost.alive {
-            room?.aimForTest(at: ghost.pose.world([0, 0.95, 0]))
+        let nearest = present.min { simd_distance($0.pose.position, player) < simd_distance($1.pose.position, player) }
+        if ProcessInfo.processInfo.arguments.contains("-GhostTest"), let nearest {
+            room?.aimForTest(at: nearest.pose.world([0, 0.95, 0]))
         }
         #endif
 
-        rig.update(deltaTime: dt * Float(steps), aiming: false, reloadProgress: gun.reloadProgress, reloading: gun.reloading)
-        if ghost.alive, now >= nextMoan {
+        rig.update(deltaTime: dt * Float(steps), aiming: draft.aiming && !gun.reloading, reloadProgress: gun.reloadProgress, reloading: gun.reloading)
+        if let voice = present.randomElement(), now >= nextMoan {
             nextMoan = now + Double.random(in: 4.5...7.5)
-            audio.play(.ghostMoan, at: ghost.pose.position + [0, 1.5, 0])
+            audio.play(.ghostMoan, at: voice.pose.position + [0, 1.5, 0])
         }
-        if ghost.alive, draft.stage == .playing {
-            let local = camera.inverse * SIMD4<Float>(ghost.pose.world([0, 1.1, 0]), 1)
-            let angle = atan2(local.x, -local.z)
-            draft.bearing = abs(angle) > 0.5 ? Double(angle) : nil
+        if draft.stage == .playing {
+            // Freccia verso il piu' vicino fra quelli fuori dallo schermo: con piu'
+            // fantasmi e' quello alle spalle a sorprendere.
+            let toCamera = camera.inverse
+            var hidden: (angle: Float, distance: Float)?
+            for ghost in present {
+                let local = toCamera * SIMD4<Float>(ghost.pose.world([0, 1.1, 0]), 1)
+                let angle = atan2(local.x, -local.z)
+                let distance = hypot(local.x, local.z)
+                if abs(angle) > 0.5, distance < hidden?.distance ?? .infinity { hidden = (angle, distance) }
+            }
+            draft.bearing = hidden.map { Double($0.angle) }
             draft.onTarget = centerRay().flatMap { target(on: $0) } != nil
         } else {
             draft.bearing = nil
@@ -375,8 +429,10 @@ final class GhostTrial: ObservableObject {
     private func react(to event: GhostEvent, at point: SIMD3<Float>) {
         switch event {
         case .emerged:
-            gateVisual?.setMasking(false)
-            draft.message = "Due colpi per eliminarlo. Quando alza le braccia, fai un passo indietro."
+            // Vale per il primo che entra: dopo coprirebbe il conto dei rimasti.
+            if draft.kills == 0 {
+                draft.message = "Due colpi l’uno. Quando un fantasma alza le braccia, fai un passo indietro."
+            }
         case .windup:
             audio.play(.ghostAttack, at: point)
         case .slap(let damage):
@@ -392,15 +448,20 @@ final class GhostTrial: ObservableObject {
             haptics.play(.enemy)
             draft.slapSequence += 1
             if health.dead {
-                draft.stage = .lost
-                draft.message = "Ti ha preso"
+                finish(.lost)
+                draft.message = "Ti hanno preso"
                 rig.setVisible(false)
             }
         case .missed:
             draft.message = "Schivata!"
         case .gone:
-            if draft.stage == .playing { draft.stage = .won }
+            break
         }
+    }
+
+    private func finish(_ stage: GhostTrialState.Stage) {
+        draft.stage = stage
+        draft.aiming = false
     }
 
     /// Pavimento e quantita' di stanza ricostruita, due volte al secondo.

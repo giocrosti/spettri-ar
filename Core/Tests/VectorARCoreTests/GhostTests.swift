@@ -114,6 +114,86 @@ final class GhostTests: XCTestCase {
         XCTAssertTrue(slapped)
     }
 
+    private func pack(_ count: Int) throws -> GhostPack { GhostPack(gate: try gate(), count: count) }
+
+    func testPackEntersOneAtATimeAndSpreadsOut() throws {
+        var group = try pack(4)
+        XCTAssertEqual(group.entered, 1)
+        XCTAssertTrue(group.entering)
+        let far = SIMD3<Float>(0, 1.5, 7)
+        for _ in 0..<60 { _ = group.update(dt, player: far) { _ in false } }
+        XCTAssertEqual(group.entered, 1)
+        for _ in 0..<(60 * 14) { _ = group.update(dt, player: far) { _ in false } }
+        XCTAssertEqual(group.entered, 4)
+        XCTAssertFalse(group.entering)
+        for a in 0..<4 {
+            for b in (a + 1)..<4 {
+                XCTAssertGreaterThan(simd_distance(group.members[a].pose.position, group.members[b].pose.position), 0.4)
+            }
+        }
+        XCTAssertEqual(try pack(0).members.count, 1)
+        XCTAssertEqual(try pack(99).members.count, GhostPack.sizes.upperBound)
+    }
+
+    func testPackAttacksInTurnAndEveryoneGetsAChance() throws {
+        var group = try pack(3)
+        var slappers: Set<Int> = []
+        var lastSlap = -Float.infinity
+        for frame in 0..<(60 * 40) {
+            let events = group.update(dt, player: player) { _ in false }
+            XCTAssertLessThanOrEqual(group.members.filter(\.attacking).count, 1)
+            for (member, event) in events {
+                guard case .slap = event else { continue }
+                let time = Float(frame) * dt
+                // Fra una manata e l'altra resta il tempo di arretrare.
+                XCTAssertGreaterThan(time - lastSlap, 1.4)
+                lastSlap = time
+                slappers.insert(member)
+            }
+        }
+        XCTAssertGreaterThanOrEqual(slappers.count, 2)
+    }
+
+    func testPackTakesTwoShotsEachAndEnds() throws {
+        var group = try pack(3)
+        for _ in 0..<(60 * 9) { _ = group.update(dt, player: [0, 1.5, 9]) { _ in false } }
+        var shots = 0
+        while group.living > 0 && shots < 20 {
+            let target = try XCTUnwrap(group.members.first(where: \.alive))
+            let eye = SIMD3<Float>(0, 1.5, 9)
+            let aim = simd_normalize(target.pose.world([0, 0.95, 0]) - eye)
+            let hit = try XCTUnwrap(group.intersection(origin: eye, direction: aim, range: 30))
+            _ = group.hit(hit.member, damage: 22, head: hit.head)
+            shots += 1
+        }
+        XCTAssertEqual(shots, 6)
+        XCTAssertFalse(group.finished)
+        for _ in 0..<240 { _ = group.update(dt, player: player) { _ in false } }
+        XCTAssertTrue(group.finished)
+    }
+
+    func testAimingRemovesTheHipCone() {
+        var gun = Sidearm()
+        var widest: Float = 0
+        for _ in 0..<300 {
+            XCTAssertEqual(gun.deviation(aiming: true), .zero)
+            widest = max(widest, simd_length(gun.deviation(aiming: false)))
+        }
+        XCTAssertLessThanOrEqual(widest, gun.hipCone)
+        XCTAssertGreaterThan(widest, gun.hipCone * 0.8)
+    }
+
+    /// Voltarsi a destra deve portare la visuale a destra, comunque si tenga il telefono.
+    func testGyroFollowsTheScreenInEveryOrientation() {
+        // In orizzontale col lato basso a destra, la X del telefono punta in alto.
+        XCTAssertEqual(GyroLook.landscapeRight.turn(rate: [-1, 0]).yaw, -1)
+        XCTAssertEqual(GyroLook.landscapeRight.turn(rate: [0, -1]).pitch, 1)
+        XCTAssertEqual(GyroLook.landscapeLeft.turn(rate: [1, 0]).yaw, -1)
+        XCTAssertEqual(GyroLook.landscapeLeft.turn(rate: [0, 1]).pitch, 1)
+        XCTAssertEqual(GyroLook.portrait.turn(rate: [0, -1]).yaw, -1)
+        XCTAssertEqual(GyroLook.portrait.turn(rate: [1, 0]).pitch, 1)
+    }
+
     func testSidearmAndHealth() {
         var gun = Sidearm()
         XCTAssertEqual(gun.fire(), .fired)
@@ -172,6 +252,31 @@ final class GhostClothTests: XCTestCase {
             XCTAssertGreaterThan(eye.z, 0.12)
             XCTAssertEqual(eye.y, 1.6, accuracy: 0.12)
         }
+    }
+
+    func testSheetIsAFifthNarrowerWhateverWayItFaces() {
+        for yaw in [Float(0), 0.9, .pi] {
+            let pose = GhostPose(position: [2, 0.1, -3], yaw: yaw)
+            var cloth = GhostCloth(pose: pose)
+            cloth.settle(pose: pose, floor: 0)
+            let axis = SIMD3<Float>(cos(yaw), 0, -sin(yaw))
+            let across = cloth.positions.map { simd_dot($0 - pose.position, axis) }
+            let width = (across.max() ?? 9) - (across.min() ?? -9)
+            // A riposo prima misurava fra 1,1 e 1,2 metri.
+            XCTAssertLessThan(width, 1.02)
+            XCTAssertGreaterThan(width, 0.7)
+        }
+    }
+
+    func testSteppingTogetherMatchesSteppingAlone() {
+        let pose = GhostPose(position: [0, 0.1, 0])
+        var alone = GhostCloth(side: 21, pose: pose)
+        var group = [alone, alone, alone]
+        for _ in 0..<20 {
+            alone.step(dt, pose: pose, floor: 0)
+            GhostCloth.stepAll(&group, dt: dt, poses: [pose, pose, pose], floor: 0)
+        }
+        for cloth in group { XCTAssertEqual(cloth.positions, alone.positions) }
     }
 
     func testCollapseReachesTheFloor() {

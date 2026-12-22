@@ -1,4 +1,4 @@
-# SPETTRI AR 0.1.0 · Prova del fantasma
+# SPETTRI AR 0.2.0 · Prova dei fantasmi
 
 Copia separata di VECTOR AR (da `f7de77c`), repository `giocrosti/spettri-ar`. Bundle `it.spettriar.game`: si installa accanto all'originale. Target e scheme si chiamano ancora `VectorAR`.
 

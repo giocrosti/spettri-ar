@@ -9,7 +9,7 @@ import simd
 final class SimulatorProjection: UIView {
     weak var room: VirtualRoom?
     weak var sceneView: ARView?
-    static weak var ghost: GhostVisual?
+    static var ghosts: [GhostVisual] = []
     private typealias Point = SIMD3<Float>
     private struct Face {
         let depth: Float
@@ -68,7 +68,7 @@ final class SimulatorProjection: UIView {
             for child in entity.children { visit(child) }
         }
         for anchor in sceneView.scene.anchors { visit(anchor) }
-        if let ghost = Self.ghost, ghost.root.scene != nil {
+        for ghost in Self.ghosts where ghost.root.scene != nil && ghost.root.isEnabled {
             for face in ghost.projectedFaces {
                 let local = face.points.map { inverse * SIMD4<Float>($0, 1) }
                 guard local.allSatisfy({ $0.z < -0.035 }) else { continue }

@@ -28,6 +28,7 @@ struct GhostTrialScreen: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
     @State private var firing = false
+    @State private var aimPress: (start: Date, wasAiming: Bool)?
     @State private var slapFlash = 0.0
     @State private var hitFlash = 0.0
     private let ice = Color(red: 0.72, green: 0.90, blue: 1)
@@ -85,7 +86,7 @@ struct GhostTrialScreen: View {
             VStack(alignment: .trailing, spacing: 4) {
                 Label("\(state.health)", systemImage: "heart.fill")
                     .foregroundStyle(state.health <= 50 ? Color.red : Color.white)
-                Label("\(state.kills)", systemImage: "scope").foregroundStyle(ice)
+                Label("\(state.kills) / \(state.total)", systemImage: "scope").foregroundStyle(ice)
                     // Un elemento solo: icona e testo di Label erediterebbero entrambi l'identificatore.
                     .accessibilityElement(children: .ignore).accessibilityLabel("Fantasmi eliminati")
                     .accessibilityIdentifier("ghost.kills").accessibilityValue("\(state.kills)")
@@ -117,11 +118,13 @@ struct GhostTrialScreen: View {
             }
         case .ready:
             HStack {
+                groupPicker
                 action("Cambia ingresso", "arrow.uturn.backward", id: "ghost.change", quiet: true) { trial.chooseGate() }
-                action("Fai entrare il fantasma", "moon.stars.fill", id: "ghost.start") { trial.startGhost() }
+                action("Falli entrare", "moon.stars.fill", id: "ghost.start") { trial.startGhost() }
             }
         case .playing:
             HStack(alignment: .bottom) {
+                aimButton
                 Button { trial.reload() } label: {
                     Image(systemName: "arrow.clockwise").font(.title2.weight(.bold)).frame(width: 64, height: 64)
                         .background(.black.opacity(0.6), in: Circle())
@@ -136,10 +139,56 @@ struct GhostTrialScreen: View {
             }
         case .won, .lost:
             HStack {
+                groupPicker
                 action("Cambia ingresso", "arrow.uturn.backward", id: "ghost.change", quiet: true) { trial.chooseGate() }
-                action(state.stage == .won ? "Ancora un fantasma" : "Riprova", "moon.stars.fill", id: "ghost.again") { trial.startGhost() }
+                action(state.stage == .won ? "Ancora" : "Riprova", "moon.stars.fill", id: "ghost.again") { trial.startGhost() }
             }
         }
+    }
+
+    private var groupPicker: some View {
+        Menu {
+            Picker("Fantasmi", selection: $trial.groupSize) {
+                ForEach(Array(GhostPack.sizes), id: \.self) { count in
+                    Text(count == 1 ? "1 fantasma" : "\(count) fantasmi").tag(count)
+                }
+            }
+        } label: {
+            Label("\(trial.groupSize)", systemImage: "person.3.fill").font(.headline.monospacedDigit())
+                .padding(.horizontal, 18).padding(.vertical, 14)
+                .background(.black.opacity(0.6), in: Capsule())
+        }
+        .accessibilityLabel("Numero di fantasmi").accessibilityValue("\(trial.groupSize)")
+        .accessibilityIdentifier("ghost.count")
+    }
+
+    /// Tenendo premuto si mira finche' non si lascia; un tocco breve blocca la mira.
+    private var aimButton: some View {
+        VStack(spacing: 3) {
+            Image(systemName: "viewfinder").font(.system(size: 24, weight: .semibold))
+            Text("MIRA").font(.system(size: 11, weight: .heavy))
+        }
+        .frame(width: 80, height: 80)
+        .background(.black.opacity(0.6), in: Circle())
+        .overlay(Circle().strokeBorder(state.aiming ? ice : .white.opacity(0.4), lineWidth: state.aiming ? 3 : 2))
+        .foregroundStyle(state.aiming ? ice : .white)
+        .contentShape(Circle())
+        .gesture(DragGesture(minimumDistance: 0)
+            .onChanged { _ in
+                guard aimPress == nil else { return }
+                aimPress = (Date(), state.aiming)
+                trial.setAiming(true)
+            }
+            .onEnded { _ in
+                guard let press = aimPress else { return }
+                aimPress = nil
+                if press.wasAiming || Date().timeIntervalSince(press.start) > 0.3 { trial.setAiming(false) }
+            })
+        // A fine partita il pulsante sparisce sotto il dito, senza onEnded.
+        .onDisappear { aimPress = nil }
+        .accessibilityElement().accessibilityLabel("Mira").accessibilityAddTraits(.isButton)
+        .accessibilityValue(state.aiming ? "attiva" : "spenta").accessibilityIdentifier("ghost.aim")
+        .accessibilityAction { trial.setAiming(!state.aiming) }
     }
 
     /// Spara al contatto del dito, non al rilascio.
@@ -151,6 +200,7 @@ struct GhostTrialScreen: View {
             .gesture(DragGesture(minimumDistance: 0)
                 .onChanged { _ in if !firing { firing = true; trial.fire() } }
                 .onEnded { _ in firing = false })
+            .onDisappear { firing = false }
             .accessibilityElement().accessibilityLabel("Spara").accessibilityAddTraits(.isButton)
             .accessibilityIdentifier("ghost.fire").accessibilityValue("\(state.ammo)")
             .accessibilityAction { trial.fire() }
@@ -167,8 +217,10 @@ struct GhostTrialScreen: View {
 
     private var reticle: some View {
         ZStack {
-            Circle().fill(state.onTarget ? Color.red : Color.white).frame(width: 5, height: 5)
+            // Mirando restano le tacche della pistola: l'anello e' il cono del tiro dal fianco.
+            Circle().fill(state.onTarget ? Color.red : Color.white).frame(width: state.aiming ? 3 : 5, height: state.aiming ? 3 : 5)
             Circle().stroke(state.onTarget ? Color.red : Color.white.opacity(0.7), lineWidth: 1.5).frame(width: 30, height: 30)
+                .opacity(state.aiming ? 0 : 1)
             ForEach(0..<4) { index in
                 Capsule().fill(state.hitWasHead ? Color.yellow : Color.white).frame(width: 3, height: 13)
                     .offset(y: -17).rotationEffect(.degrees(Double(index) * 90 + 45))
@@ -198,8 +250,8 @@ struct GhostHomeView: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 18) {
                         Text("SPETTRI AR").font(.system(size: 40, weight: .black, design: .serif))
-                        Text("Prova del fantasma").font(.title3).foregroundStyle(.secondary)
-                        Text("Scansiona la stanza, scegli una porta o una finestra e fermalo prima che ti raggiunga.")
+                        Text("Prova dei fantasmi").font(.title3).foregroundStyle(.secondary)
+                        Text("Scansiona la stanza, scegli una porta o una finestra e fermali prima che ti raggiungano.")
                             .foregroundStyle(.white.opacity(0.85))
                         NavigationLink { GhostTrialScreen(virtual: false) } label: { row("Gioca nella tua stanza", "arkit", main: true) }
                             .accessibilityIdentifier("home.play")

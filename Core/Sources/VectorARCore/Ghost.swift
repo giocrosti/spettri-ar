@@ -78,9 +78,13 @@ public struct Ghost: Sendable {
     private var withoutRoute: Float = 0
 
     public static let emergeDepth: Float = 0.65
+    static let waitingGap: Float = 0.6
+    private static let elbowRoom: Float = 1
 
-    public init(gate: GhostGate, tuning: GhostTuning = GhostTuning()) {
+    /// `offset` sfasa ondeggiamento e ricerca del percorso fra compagni di gruppo.
+    public init(gate: GhostGate, tuning: GhostTuning = GhostTuning(), offset: Float = 0) {
         self.gate = gate
+        age = offset
         self.tuning = tuning
         floor = gate.center.y
         health = tuning.health
@@ -104,8 +108,13 @@ public struct Ghost: Sendable {
         phase == .gone ? 0 : phase == .dying ? min(1, max(0, (tuning.remains - phaseTime) / 0.8)) : 1
     }
 
+    public var attacking: Bool { phase == .windingUp || phase == .striking }
+
     /// `blocked` risponde se il corpo non puo' stare in quel punto della stanza.
-    public mutating func update(_ dt: Float, player: SIMD3<Float>, blocked: (SIMD2<Float>) -> Bool) -> [GhostEvent] {
+    /// Senza `mayAttack` aspetta il suo turno un passo indietro; `others` sono i
+    /// compagni da cui tenersi scostato.
+    public mutating func update(_ dt: Float, player: SIMD3<Float>, mayAttack: Bool = true, others: [SIMD2<Float>] = [],
+                                blocked: (SIMD2<Float>) -> Bool) -> [GhostEvent] {
         guard dt.isFinite, dt > 0, phase != .gone else { return [] }
         var events: [GhostEvent] = []
         phaseTime += dt
@@ -123,12 +132,15 @@ public struct Ghost: Sendable {
             ground = [point.x, point.z]
             if t >= 1 { enter(.hunting); events.append(.emerged) }
         case .hunting:
-            if distance <= tuning.attackDistance {
+            let apart = separation(from: others) * (mayAttack ? 0.35 : 1)
+            if !mayAttack && distance <= tuning.attackDistance + Self.waitingGap {
+                drift(dt, wanted: apart, blocked: blocked)
+            } else if distance <= tuning.attackDistance {
                 velocity = .zero
                 enter(.windingUp)
                 events.append(.windup)
             } else {
-                hunt(dt, target: target, blocked: blocked)
+                hunt(dt, target: target, apart: apart, blocked: blocked)
             }
         case .windingUp:
             if phaseTime >= tuning.windup { enter(.striking) }
@@ -167,8 +179,8 @@ public struct Ghost: Sendable {
             ArenaCollision.raySphere(origin: origin, direction: direction, center: pose.world(local),
                                      radius: radius, maxDistance: range)
         }
-        let head = ray(GhostCloth.headCenter, 0.17)
-        let body = [Float(0.45), 0.65, 0.85, 1.05, 1.22].compactMap { ray([0, $0, 0], 0.27) }.min()
+        let head = ray(GhostCloth.headCenter, 0.15)
+        let body = [Float(0.45), 0.65, 0.85, 1.05, 1.22].compactMap { ray([0, $0, 0], 0.23) }.min()
         // Le sfere del busto arrivano fin sotto il mento: a parita' vince la testa.
         if let head, head <= (body ?? .infinity) + 0.10 { return (head, true) }
         return body.map { ($0, false) }
@@ -179,7 +191,25 @@ public struct Ghost: Sendable {
         phaseTime = 0
     }
 
-    private mutating func hunt(_ dt: Float, target: SIMD2<Float>, blocked: (SIMD2<Float>) -> Bool) {
+    private func separation(from others: [SIMD2<Float>]) -> SIMD2<Float> {
+        var push = SIMD2<Float>.zero
+        for other in others {
+            let away = ground - other
+            let distance = simd_length(away)
+            guard distance < Self.elbowRoom, distance > 0.001 else { continue }
+            push += away / distance * (1 - distance / Self.elbowRoom)
+        }
+        let length = simd_length(push)
+        return length > 1 ? push / length * tuning.speed : push * tuning.speed
+    }
+
+    private mutating func drift(_ dt: Float, wanted: SIMD2<Float>, blocked: (SIMD2<Float>) -> Bool) {
+        velocity += (wanted - velocity) * min(1, dt * 3)
+        let next = ground + velocity * dt
+        if blocked(next) && !blocked(ground) { velocity = .zero } else { ground = next }
+    }
+
+    private mutating func hunt(_ dt: Float, target: SIMD2<Float>, apart: SIMD2<Float>, blocked: (SIMD2<Float>) -> Bool) {
         if age >= nextPlan {
             nextPlan = age + 0.6
             if let found = GhostPath.find(from: ground, to: target, reach: tuning.attackDistance * 0.9, blocked: blocked) {
@@ -187,6 +217,8 @@ public struct Ghost: Sendable {
                 withoutRoute = 0
             } else {
                 route = []
+                // Una ricerca a vuoto e' la piu' lunga: con piu' fantasmi non va ripetuta di continuo.
+                nextPlan = age + 1.2
             }
         }
         while let next = route.first, route.count > 1, simd_distance(next, ground) < 0.18 { route.removeFirst() }
@@ -204,7 +236,8 @@ public struct Ghost: Sendable {
         }
         let delta = destination - ground
         let length = simd_length(delta)
-        let wanted = length > 0.01 ? delta / length * tuning.speed * (ghosting ? 0.6 : 1) : .zero
+        let forward = length > 0.01 ? delta / length * tuning.speed * (ghosting ? 0.6 : 1) : .zero
+        let wanted = forward + apart
         velocity += (wanted - velocity) * min(1, dt * 3)
         let next = ground + velocity * dt
         if ghosting || !blocked(next) || blocked(ground) {
@@ -342,6 +375,7 @@ public struct Sidearm: Sendable {
     public private(set) var reloadRemaining: Float = 0
     private var reloadTotal: Float = 1
     private var cooldown: Float = 0
+    private var seed: UInt64 = 0x5EED
 
     public init(_ kind: WeaponKind = .p9) {
         spec = kind.configuration
@@ -357,6 +391,22 @@ public struct Sidearm: Sendable {
         ammo -= 1
         cooldown = 1 / spec.shotsPerSecond
         return .fired
+    }
+
+    /// Apertura del cono sparando dal fianco. Mirando il colpo va dove si guarda.
+    public var hipCone: Float { spec.dispersionDegrees * 1.8 }
+
+    /// Scarto del colpo in gradi, orizzontale e verticale.
+    public mutating func deviation(aiming: Bool) -> SIMD2<Float> {
+        guard !aiming else { return .zero }
+        let radius = random().squareRoot() * hipCone
+        let angle = random() * 2 * Float.pi
+        return SIMD2<Float>(cos(angle), sin(angle)) * radius
+    }
+
+    private mutating func random() -> Float {
+        seed = seed &* 6_364_136_223_846_793_005 &+ 1
+        return Float(seed >> 40) / 16_777_216
     }
 
     @discardableResult

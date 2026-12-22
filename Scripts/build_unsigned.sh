@@ -28,6 +28,9 @@ done
 if fase core; then
     python3 -m unittest discover -s Tests -p 'test_*.py' -v 2>&1 | tee "$LOGS/packaging-tests.log"
     swift test --package-path Core 2>&1 | tee "$LOGS/swift-tests.log"
+    # Senza ottimizzazioni il tempo della stoffa non direbbe niente del telefono.
+    swift test --package-path Core -c release -Xswiftc -enable-testing --scratch-path "$BUILD/CoreRelease" \
+        --filter GhostPerformanceTests 2>&1 | tee "$LOGS/swift-performance.log"
 fi
 
 if fase ui && [[ "${RUN_SIMULATOR_TESTS:-false}" == "true" ]]; then

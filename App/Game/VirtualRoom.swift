@@ -114,18 +114,16 @@ final class VirtualRoom: NSObject, WorldQueries {
         // same actor and avoids a second asynchronous rendering loop.
         if let rate = motion.gyroData?.rotationRate {
             let dt = Float(min(seconds, 0.05))
-            let horizontal: Float, vertical: Float
+            let look: GyroLook
             switch view?.window?.windowScene?.interfaceOrientation {
-            case .landscapeLeft:
-                horizontal = Float(rate.x); vertical = Float(-rate.y)
-            case .landscapeRight:
-                horizontal = Float(-rate.x); vertical = Float(rate.y)
-            default:
-                horizontal = Float(rate.y); vertical = Float(rate.x)
+            case .landscapeLeft: look = .landscapeLeft
+            case .landscapeRight: look = .landscapeRight
+            default: look = .portrait
             }
-            if horizontal.isFinite, vertical.isFinite {
-                yaw += horizontal * dt
-                pitch += vertical * dt
+            let turn = look.turn(rate: [Float(rate.x), Float(rate.y)])
+            if turn.yaw.isFinite, turn.pitch.isFinite {
+                yaw += turn.yaw * dt
+                pitch += turn.pitch * dt
             }
         }
         updateCamera()
