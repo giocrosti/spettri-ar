@@ -21,10 +21,6 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: spettriar-ios-${{ github.ref }}-${{ inputs.runner }}
-  cancel-in-progress: false
-
 jobs:
   build:
     strategy:

@@ -32,6 +32,7 @@ fi
 
 if fase ui && [[ "${RUN_SIMULATOR_TESTS:-false}" == "true" ]]; then
     xcrun simctl list devices available 2>&1 | tee "$LOGS/simulator-devices.log"
+    esito=0
     xcodebuild \
         -project VectorAR.xcodeproj \
         -scheme VectorAR \
@@ -40,9 +41,11 @@ if fase ui && [[ "${RUN_SIMULATOR_TESTS:-false}" == "true" ]]; then
         -parallel-testing-enabled NO \
         -derivedDataPath "$BUILD/SimulatorDerivedData" \
         -resultBundlePath "$LOGS/SimulatorTests.xcresult" \
-        test 2>&1 | tee "$LOGS/simulator-tests.log"
+        test 2>&1 | tee "$LOGS/simulator-tests.log" || esito=$?
+    # Le schermate servono soprattutto quando qualcosa fallisce.
     xcrun xcresulttool export attachments --path "$LOGS/SimulatorTests.xcresult" --output-path "$LOGS/Screenshots"
     test "$(find "$LOGS/Screenshots" -type f -iname '*.png' | wc -l)" -ge 2
+    [[ "$esito" == 0 ]] || exit "$esito"
 fi
 
 fase ipa || exit 0

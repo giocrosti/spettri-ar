@@ -86,6 +86,8 @@ struct GhostTrialScreen: View {
                 Label("\(state.health)", systemImage: "heart.fill")
                     .foregroundStyle(state.health <= 50 ? Color.red : Color.white)
                 Label("\(state.kills)", systemImage: "scope").foregroundStyle(ice)
+                    // Un elemento solo: icona e testo di Label erediterebbero entrambi l'identificatore.
+                    .accessibilityElement(children: .ignore).accessibilityLabel("Fantasmi eliminati")
                     .accessibilityIdentifier("ghost.kills").accessibilityValue("\(state.kills)")
             }
             .font(.headline.monospacedDigit()).frame(minWidth: 60, minHeight: 44)
