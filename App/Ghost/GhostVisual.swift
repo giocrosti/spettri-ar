@@ -50,14 +50,17 @@ final class GhostVisual {
     private let sheetMesh: LowLevelMesh
     private let marksMesh: LowLevelMesh
     private let eyePatches: [Patch]
-    private let mouths: [Patch]
+    private var mouths: [GhostKind: [Patch]] = [:]
+    private var kind = GhostKind.shroud
+    private var cloths: [GhostKind: PhysicallyBasedMaterial] = [:]
+    private var embers: [GhostKind: UnlitMaterial] = [:]
     private var holes: [Patch] = []
     private var mouthOpen: Float = 0
     private var lit = true
     /// Finche' esce dal varco, tutto cio' che sta oltre la soglia non si disegna.
     private var threshold: GhostGate?
     private var shownTriangles: [UInt32]
-    private let floor: Float
+    private var floor: Float
 
     /// Un lenzuolo gia' a riposo, da copiare per tutto il gruppo: prepararne uno
     /// per fantasma allungherebbe l'attesa a ogni partita.
@@ -82,10 +85,14 @@ final class GhostVisual {
         eyePatches = Self.eyes.map {
             Patch(cloth: cloth, center: $0, size: [0.034, 0.050], turn: $0.x < 0 ? 0.30 : -0.30, ragged: 0.05, offset: 0.006)
         }
-        mouths = (0..<Self.mouthSteps).map { index in
-            let open = Float(index) / Float(Self.mouthSteps - 1)
-            return Patch(cloth: cloth, center: [0, 0.325], size: [0.022 + 0.012 * open, 0.018 + 0.042 * open],
-                         turn: 0, ragged: 0.08, offset: 0.006)
+        // Quella dell'urlatore si spalanca fino al petto: si deve riconoscere da lontano.
+        for (kind, center, small, large) in [(GhostKind.shroud, SIMD2<Float>(0, 0.325), SIMD2<Float>(0.022, 0.018), SIMD2<Float>(0.034, 0.060)),
+                                             (.screamer, SIMD2<Float>(0, 0.360), SIMD2<Float>(0.036, 0.040), SIMD2<Float>(0.062, 0.120))] {
+            mouths[kind] = (0..<Self.mouthSteps).map { index in
+                let open = Float(index) / Float(Self.mouthSteps - 1)
+                return Patch(cloth: cloth, center: center, size: small + (large - small) * open,
+                             turn: 0, ragged: 0.08, offset: 0.006)
+            }
         }
 
         sheetMesh = try Self.makeMesh(vertices: cloth.positions.count, indices: cloth.triangles)
@@ -111,6 +118,9 @@ final class GhostVisual {
         material.faceCulling = .none
         sheet.name = "ghostSurface"
         sheet.model = ModelComponent(mesh: try MeshResource(from: sheetMesh), materials: [material])
+        var burnt = material
+        burnt.baseColor.tint = UIColor(red: 0.40, green: 0.37, blue: 0.42, alpha: 1)
+        cloths = [.shroud: material, .screamer: burnt]
 
         var black = UnlitMaterial(color: UIColor(white: 0.01, alpha: 1))
         black.faceCulling = .none
@@ -127,6 +137,7 @@ final class GhostVisual {
         shadow.name = "ghostSurface"
 
         let ember = UnlitMaterial(color: UIColor(red: 0.72, green: 0.90, blue: 1, alpha: 1))
+        embers = [.shroud: ember, .screamer: UnlitMaterial(color: UIColor(red: 1, green: 0.42, blue: 0.22, alpha: 1))]
         pupils = Self.eyes.map { _ in
             let pupil = ModelEntity(mesh: .generateSphere(radius: 0.007), materials: [ember])
             pupil.name = "ghostSurface"
@@ -134,6 +145,22 @@ final class GhostVisual {
         }
         root.name = "ghost"
         for child in [sheet, marks, shadow] + pupils { root.addChild(child) }
+        upload(menace: 0)
+    }
+
+    /// Rimette in scena lo stesso lenzuolo per un altro fantasma: crearne uno a ogni
+    /// ingresso fermerebbe il gioco proprio mentre qualcosa sta entrando.
+    func recast(cloth next: GhostCloth, gate: GhostGate, kind: GhostKind) {
+        cloth = next
+        threshold = gate
+        floor = gate.center.y
+        holes = []
+        lit = true
+        mouthOpen = 0
+        self.kind = kind
+        if let material = cloths[kind] { sheet.model?.materials = [material] }
+        if let ember = embers[kind] { for pupil in pupils { pupil.model?.materials = [ember] } }
+        root.components.remove(OpacityComponent.self)
         upload(menace: 0)
     }
 
@@ -176,7 +203,7 @@ final class GhostVisual {
         for index in stride(from: 0, to: shownTriangles.count, by: 3) {
             let ids = (0..<3).map { Int(shownTriangles[index + $0]) }
             let normal = (cloth.normals[ids[0]] + cloth.normals[ids[1]] + cloth.normals[ids[2]]) / 3
-            result.append((ids.map { trimmed(cloth.positions[$0]) }, 0.45 + 0.5 * max(0, simd_dot(normal, sun))))
+            result.append((ids.map { trimmed(cloth.positions[$0]) }, (0.45 + 0.5 * max(0, simd_dot(normal, sun))) * (kind == .screamer ? 0.45 : 1)))
         }
         for patch in eyePatches + [mouth] where inside(cloth.surface(patch.anchors[0], offset: 0)) {
             let points = patch.anchors.dropFirst().map { cloth.surface($0, offset: 0.012) }
@@ -187,7 +214,7 @@ final class GhostVisual {
     #endif
 
     private var mouth: Patch {
-        mouths[min(Self.mouthSteps - 1, max(0, Int((mouthOpen * Float(Self.mouthSteps - 1)).rounded())))]
+        (mouths[kind] ?? [])[min(Self.mouthSteps - 1, max(0, Int((mouthOpen * Float(Self.mouthSteps - 1)).rounded())))]
     }
 
     private func inside(_ point: SIMD3<Float>) -> Bool { threshold.map { $0.side(of: point) >= 0 } ?? true }

@@ -37,7 +37,11 @@ public struct GhostGate: Sendable, Equatable {
     public func side(of point: SIMD3<Float>) -> Float { simd_dot(point - center, normal) }
 }
 
+/// Il lenzuolo comune colpisce da vicino; l'urlatore resta lontano e urla.
+public enum GhostKind: Sendable, Equatable { case shroud, screamer }
+
 public struct GhostTuning: Sendable {
+    public var kind = GhostKind.shroud
     /// Due colpi della P9 (22 punti) bastano; uno solo mai, neppure in testa.
     public var health: Float = 40
     public var headMultiplier: Float = 1.5
@@ -50,11 +54,16 @@ public struct GhostTuning: Sendable {
     public var strike: Float = 0.18
     public var recovery: Float = 1.3
     public var remains: Float = 3.2
+    /// L'urlatore si tiene in questa fascia, e urla solo se vede il giocatore.
+    public var screamRange: Float = 3.4
+    public var screamComfort: ClosedRange<Float> = 2.2...2.9
+    public var screamWindup: Float = 0.9
+    public var screamRecovery: Float = 2
     public init() {}
 }
 
 public enum GhostEvent: Sendable, Equatable {
-    case emerged, windup, slap(Float), missed, gone
+    case emerged, windup, slap(Float), missed, scream, gone
 }
 
 /// Comportamento di un fantasma, senza ARKit ne' RealityKit.
@@ -100,7 +109,7 @@ public struct Ghost: Sendable {
     /// Zero a riposo, uno quando sta per colpire. Guida occhi, bocca e suono.
     public var menace: Float {
         switch phase {
-        case .windingUp: min(1, phaseTime / tuning.windup)
+        case .windingUp: min(1, phaseTime / windup)
         case .striking: 1
         case .recovering: max(0, 1 - phaseTime / 0.5)
         default: 0
@@ -111,13 +120,18 @@ public struct Ghost: Sendable {
         phase == .gone ? 0 : phase == .dying ? min(1, max(0, (tuning.remains - phaseTime) / 0.8)) : 1
     }
 
+    public var kind: GhostKind { tuning.kind }
+    private var windup: Float { kind == .screamer ? tuning.screamWindup : tuning.windup }
+    /// Da dove esce l'urlo.
+    public var mouth: SIMD3<Float> { pose.world([0, 1.5, 0.19]) }
+
     public var attacking: Bool { phase == .windingUp || phase == .striking }
 
     /// `blocked` risponde se il corpo non puo' stare in quel punto della stanza.
     /// Senza `mayAttack` aspetta il suo turno un passo indietro; `others` sono i
     /// compagni da cui tenersi scostato.
     public mutating func update(_ dt: Float, player: SIMD3<Float>, mayAttack: Bool = true, others: [SIMD2<Float>] = [],
-                                blocked: (SIMD2<Float>) -> Bool) -> [GhostEvent] {
+                                sight: Bool = true, blocked: (SIMD2<Float>) -> Bool) -> [GhostEvent] {
         guard dt.isFinite, dt > 0, phase != .gone else { return [] }
         var events: [GhostEvent] = []
         phaseTime += dt
@@ -138,7 +152,18 @@ public struct Ghost: Sendable {
             let toward = distance > 0.001 ? toPlayer / distance : .zero
             let apart = separation(from: others, toward: toward) * (mayAttack ? 0.35 : 1)
             let ring = tuning.attackDistance + Self.waitingGap
-            if !mayAttack && distance <= ring {
+            if kind == .screamer {
+                if mayAttack && sight && distance <= tuning.screamRange {
+                    velocity = .zero
+                    enter(.windingUp)
+                    events.append(.windup)
+                } else if sight && distance <= tuning.screamComfort.upperBound {
+                    let retreat = distance < tuning.screamComfort.lowerBound ? toward * (-0.8 * tuning.speed) : .zero
+                    drift(dt, wanted: apart + retreat, blocked: blocked)
+                } else {
+                    hunt(dt, target: target, apart: apart, blocked: blocked)
+                }
+            } else if !mayAttack && distance <= ring {
                 // Chi ha gia' colpito arretra e lascia il posto, o toccherebbe sempre a lui.
                 let retreat = distance < ring - 0.2 ? toward * (-0.6 * tuning.speed) : .zero
                 drift(dt, wanted: apart + retreat, blocked: blocked)
@@ -150,15 +175,20 @@ public struct Ghost: Sendable {
                 hunt(dt, target: target, apart: apart, blocked: blocked)
             }
         case .windingUp:
-            if phaseTime >= tuning.windup { enter(.striking) }
+            if phaseTime >= windup {
+                enter(.striking)
+                if kind == .screamer { events.append(.scream) }
+            }
         case .striking:
-            if phaseTime >= tuning.strike {
+            if kind == .screamer {
+                if phaseTime >= 0.4 { enter(.recovering) }
+            } else if phaseTime >= tuning.strike {
                 // Fare un passo indietro in tempo deve bastare a salvarsi.
                 events.append(distance <= tuning.slapReach ? .slap(tuning.slapDamage) : .missed)
                 enter(.recovering)
             }
         case .recovering:
-            if phaseTime >= tuning.recovery { enter(.hunting) }
+            if phaseTime >= (kind == .screamer ? tuning.screamRecovery : tuning.recovery) { enter(.hunting) }
         case .dying:
             if phaseTime >= tuning.remains { enter(.gone); events.append(.gone) }
         case .gone:
@@ -274,6 +304,9 @@ public struct Ghost: Sendable {
         let lean: Float
         let rate: Float
         switch phase {
+        // Prende fiato all'indietro con le mani al volto, poi si butta avanti.
+        case .windingUp where kind == .screamer: target = [0.21, 1.40, 0.24]; lean = -0.24; rate = 7
+        case .striking where kind == .screamer: target = [0.34, 1.18, 0.12]; lean = 0.30; rate = 20
         case .windingUp: target = [0.40, 1.74, 0.34]; lean = -0.12; rate = 9
         case .striking: target = [0.17, 1.05, 0.74]; lean = 0.32; rate = 22
         case .emerging: target = [0.30, 0.95, 0.20]; lean = 0.04; rate = 6
@@ -388,65 +421,6 @@ public enum GhostPath {
     }
 }
 
-/// Pistola di partenza: caricatore, cadenza e ricarica, con i dati di WeaponSpec.
-public struct Sidearm: Sendable {
-    public enum Outcome: Sendable, Equatable { case fired, empty, busy }
-    public let spec: WeaponSpec
-    public private(set) var ammo: Int
-    public private(set) var reloadRemaining: Float = 0
-    private var reloadTotal: Float = 1
-    private var cooldown: Float = 0
-    private var seed: UInt64 = 0x5EED
-
-    public init(_ kind: WeaponKind = .p9) {
-        spec = kind.configuration
-        ammo = spec.magazineCapacity
-    }
-
-    public var reloading: Bool { reloadRemaining > 0 }
-    public var reloadProgress: Float { reloading ? 1 - reloadRemaining / reloadTotal : 0 }
-
-    public mutating func fire() -> Outcome {
-        guard !reloading, cooldown <= 0 else { return .busy }
-        guard ammo > 0 else { return .empty }
-        ammo -= 1
-        cooldown = 1 / spec.shotsPerSecond
-        return .fired
-    }
-
-    /// Apertura del cono sparando dal fianco. Mirando il colpo va dove si guarda.
-    public var hipCone: Float { spec.dispersionDegrees * 1.8 }
-
-    /// Scarto del colpo in gradi, orizzontale e verticale.
-    public mutating func deviation(aiming: Bool) -> SIMD2<Float> {
-        guard !aiming else { return .zero }
-        let radius = random().squareRoot() * hipCone
-        let angle = random() * 2 * Float.pi
-        return SIMD2<Float>(cos(angle), sin(angle)) * radius
-    }
-
-    private mutating func random() -> Float {
-        seed = seed &* 6_364_136_223_846_793_005 &+ 1
-        return Float(seed >> 40) / 16_777_216
-    }
-
-    @discardableResult
-    public mutating func reload() -> Bool {
-        guard !reloading, ammo < spec.magazineCapacity else { return false }
-        reloadTotal = ammo == 0 ? spec.reloadDuration : spec.tacticalReload
-        reloadRemaining = reloadTotal
-        return true
-    }
-
-    public mutating func update(_ dt: Float) {
-        guard dt.isFinite, dt > 0 else { return }
-        cooldown = max(0, cooldown - dt)
-        guard reloading else { return }
-        reloadRemaining = max(0, reloadRemaining - dt)
-        if !reloading { ammo = spec.magazineCapacity }
-    }
-}
-
 /// Vita del giocatore: torna da sola dopo qualche secondo senza manate.
 public struct SurvivorHealth: Sendable {
     public private(set) var value: Float = 100
@@ -464,5 +438,11 @@ public struct SurvivorHealth: Sendable {
         guard dt.isFinite, dt > 0, !dead else { return }
         sinceHit += dt
         if sinceHit > 6 { value = min(100, value + 8 * dt) }
+    }
+
+    /// Fra un'ondata e l'altra.
+    public mutating func restore() {
+        guard !dead else { return }
+        value = 100
     }
 }

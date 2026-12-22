@@ -62,13 +62,14 @@ final class VectorARUITests: XCTestCase {
         let killed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == '1'"), object: kills)
         XCTAssertEqual(XCTWaiter.wait(for: [killed], timeout: 10), .completed)
         capture("Eliminato")
-        XCTAssertTrue(app.buttons["ghost.again"].waitForExistence(timeout: 40))
+        let money = app.descendants(matching: .any)["ghost.money"]
+        XCTAssertGreaterThan(Int(money.value as? String ?? "") ?? 0, 100)
     }
 
-    /// Tre fantasmi insieme, eliminati mirando con la pistola.
+    /// Ondata avanzata nella stanza di prova: cassa, arma automatica, urlatori.
     @MainActor
-    func testAimingStopsAGroup() {
-        let app = launch(["-GhostTest"])
+    func testShopAndScreamers() {
+        let app = launch(["-GhostTest", "-LateWave"])
         let room = app.buttons["home.virtual"]
         XCTAssertTrue(room.waitForExistence(timeout: 20))
         room.tap()
@@ -79,30 +80,35 @@ final class VectorARUITests: XCTestCase {
         sample.tap()
         let start = app.buttons["ghost.start"]
         XCTAssertTrue(start.waitForExistence(timeout: 10))
+        capture("Preparazione")
         start.tap()
-        for step in 1...4 { capture("Entrata \(step)"); usleep(700_000) }
+        let crate = app.buttons["ghost.shop"]
+        XCTAssertTrue(crate.waitForExistence(timeout: 30))
+        crate.tap()
+        let rifle = app.buttons["shop.ar556"]
+        XCTAssertTrue(rifle.waitForExistence(timeout: 10))
+        capture("Cassa")
+        rifle.tap()
+        app.buttons["shop.close"].tap()
+        XCTAssertTrue(app.buttons["ghost.switch"].waitForExistence(timeout: 10))
+
         let aim = app.descendants(matching: .any)["ghost.aim"]
-        XCTAssertTrue(aim.waitForExistence(timeout: 10))
         aim.tap()
         let aiming = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == 'attiva'"), object: aim)
         XCTAssertEqual(XCTWaiter.wait(for: [aiming], timeout: 5), .completed)
-        let inside = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS 'colpi l'"),
-                                               object: app.staticTexts["ghost.message"])
-        XCTAssertEqual(XCTWaiter.wait(for: [inside], timeout: 90), .completed)
-        capture("Primo in mira")
-        sleep(6)
-        capture("Gruppo in mira")
         let fire = app.descendants(matching: .any)["ghost.fire"]
         let kills = app.descendants(matching: .any)["ghost.kills"]
-        for _ in 0..<60 where kills.value as? String != "3" {
-            guard fire.exists else { break }
-            fire.press(forDuration: 0.1)
+        let message = app.staticTexts["ghost.message"]
+        var screamed = false
+        for _ in 0..<60 where !screamed {
+            fire.press(forDuration: 0.8)
+            screamed = message.label.contains("Urlatore")
         }
-        XCTAssertEqual(kills.value as? String, "3")
-        capture("Gruppo eliminato")
-        XCTAssertTrue(app.buttons["ghost.again"].waitForExistence(timeout: 60))
-        XCTAssertTrue(app.staticTexts["ghost.report"].label.contains("fps"))
-        capture("Rapporto")
+        XCTAssertTrue(screamed)
+        for step in 1...5 { capture("Urlatore \(step)") }
+        XCTAssertGreaterThanOrEqual(Int(kills.value as? String ?? "") ?? 0, 3)
+        app.buttons["ghost.switch"].tap()
+        capture("Cambio arma")
     }
 
     @MainActor

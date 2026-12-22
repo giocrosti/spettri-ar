@@ -112,7 +112,7 @@ final class WeaponRig {
         applyPose()
         if !GamePreferences.shared.reduceEffects && !UIAccessibility.isReduceMotionEnabled {
             let budget = DevicePerformance.tuning(for: GamePreferences.shared.graphicsProfile).particleLimit
-            model.emitMuzzleParticles(count: min(budget, model.kind == .lxc ? 10 : 6), smoke: specification.round == .hitscan)
+            model.emitMuzzleParticles(count: min(budget, model.kind == .lxc ? 10 : 6), smoke: specification.round == .hitscan && specification.rpm < 500)
             if specification.round == .hitscan, let cameraMatrix {
                 let pose = cameraMatrix * model.root.transform.matrix
                 let point = pose * SIMD4<Float>(model.ejectionOffset, 1)

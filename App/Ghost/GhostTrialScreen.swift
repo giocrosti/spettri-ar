@@ -28,6 +28,7 @@ struct GhostTrialScreen: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
     @State private var firing = false
+    @State private var confirmReset = false
     @State private var aimPress: (start: Date, wasAiming: Bool)?
     @State private var slapFlash = 0.0
     @State private var hitFlash = 0.0
@@ -43,13 +44,14 @@ struct GhostTrialScreen: View {
             RadialGradient(colors: [.clear, .red.opacity(0.75)], center: .center, startRadius: 90, endRadius: 460)
                 .opacity(max(slapFlash, state.stage == .playing && state.health <= 50 ? 0.35 : 0))
                 .ignoresSafeArea().allowsHitTesting(false)
-            if [.firstEdge, .secondEdge, .playing].contains(state.stage) { reticle.ignoresSafeArea().allowsHitTesting(false) }
+            if [.firstEdge, .secondEdge, .crate, .playing].contains(state.stage) && !state.shopping { reticle.ignoresSafeArea().allowsHitTesting(false) }
             if let bearing = state.bearing { direction(bearing).allowsHitTesting(false) }
             VStack {
                 top
                 Spacer()
                 controls
             }.padding(16)
+            if state.shopping { GhostShopView(trial: trial) }
         }
         .foregroundStyle(.white)
         .navigationBarBackButtonHidden()
@@ -84,15 +86,27 @@ struct GhostTrialScreen: View {
                 .accessibilityIdentifier("ghost.message")
             Spacer()
             VStack(alignment: .trailing, spacing: 4) {
-                Label("\(state.health)", systemImage: "heart.fill")
-                    .foregroundStyle(state.health <= 50 ? Color.red : Color.white)
-                Label("\(state.kills) / \(state.total)", systemImage: "scope").foregroundStyle(ice)
-                    // Un elemento solo: icona e testo di Label erediterebbero entrambi l'identificatore.
-                    .accessibilityElement(children: .ignore).accessibilityLabel("Fantasmi eliminati")
-                    .accessibilityIdentifier("ghost.kills").accessibilityValue("\(state.kills)")
+                HStack(spacing: 12) {
+                    Label("\(state.money) €", systemImage: "banknote.fill").foregroundStyle(.yellow)
+                        .accessibilityElement(children: .ignore).accessibilityLabel("Soldi")
+                        .accessibilityIdentifier("ghost.money").accessibilityValue("\(state.money)")
+                    Label("\(state.health)", systemImage: "heart.fill")
+                        .foregroundStyle(state.health <= 50 ? Color.red : Color.white)
+                }
+                HStack(spacing: 12) {
+                    Text(state.countdown == nil ? "Ondata \(state.wave) · restano \(state.remaining)" : "Ondata \(state.wave)")
+                        .foregroundStyle(.white.opacity(0.85))
+                        .accessibilityIdentifier("ghost.wave")
+                    Label("\(state.kills)", systemImage: "scope").foregroundStyle(ice)
+                        // Un elemento solo: icona e testo di Label erediterebbero entrambi l'identificatore.
+                        .accessibilityElement(children: .ignore).accessibilityLabel("Fantasmi eliminati")
+                        .accessibilityIdentifier("ghost.kills").accessibilityValue("\(state.kills)")
+                }.font(.subheadline.weight(.semibold).monospacedDigit())
             }
-            .font(.headline.monospacedDigit()).frame(minWidth: 60, minHeight: 44)
-            .opacity([.playing, .won, .lost].contains(state.stage) ? 1 : 0)
+            .font(.headline.monospacedDigit()).lineLimit(1).fixedSize()
+            .padding(.horizontal, 12).padding(.vertical, 7)
+            .background(.black.opacity(0.6), in: RoundedRectangle(cornerRadius: 12))
+            .opacity([.playing, .lost].contains(state.stage) ? 1 : 0)
         }
     }
 
@@ -102,10 +116,10 @@ struct GhostTrialScreen: View {
             EmptyView()
         case .scanning:
             HStack {
-                action("Scegli l’ingresso", "door.left.hand.open", id: "ghost.choose") { trial.chooseGate() }
+                action("Scegli l’ingresso", "door.left.hand.open", id: "ghost.choose") { trial.addGate() }
                     .disabled(!state.canChoose).opacity(state.canChoose ? 1 : 0.45)
                 if trial.virtual {
-                    action("Usa ingresso di prova", "sparkles", id: "ghost.sample") { trial.useSampleGate() }
+                    action("Usa stanza di prova", "sparkles", id: "ghost.sample") { trial.useSampleLayout() }
                 }
             }
         case .firstEdge, .secondEdge:
@@ -115,57 +129,89 @@ struct GhostTrialScreen: View {
                     Text("Finestra").tag(GhostGate.Kind.window)
                 }.pickerStyle(.segmented).frame(width: 190)
                 action(state.stage == .firstEdge ? "Segna sinistro" : "Segna destro", "mappin", id: "ghost.mark") { trial.markEdge() }
+                action("Annulla", "xmark", id: "ghost.cancel", quiet: true) { trial.cancelPlacement() }
+            }
+        case .crate:
+            HStack(spacing: 14) {
+                action("Posa la cassa", "shippingbox.fill", id: "ghost.place") { trial.placeCrate() }
+                action("Annulla", "xmark", id: "ghost.cancel", quiet: true) { trial.cancelPlacement() }
             }
         case .ready:
-            HStack {
-                groupPicker
-                levelPicker
-                action("Cambia ingresso", "arrow.uturn.backward", id: "ghost.change", quiet: true) { trial.chooseGate() }
-                action("Falli entrare", "moon.stars.fill", id: "ghost.start") { trial.startGhost() }
-            }
+            VStack(spacing: 10) { setup; startRow("Inizia", id: "ghost.start") }
         case .playing:
-            HStack(alignment: .bottom) {
-                aimButton
-                Button { trial.reload() } label: {
-                    Image(systemName: "arrow.clockwise").font(.title2.weight(.bold)).frame(width: 64, height: 64)
-                        .background(.black.opacity(0.6), in: Circle())
-                }.accessibilityLabel("Ricarica")
-                Spacer()
-                Text(state.reload > 0 ? "Ricarica…" : "\(state.ammo) / \(state.magazine)")
-                    .font(.title3.weight(.bold).monospacedDigit())
-                    .padding(.horizontal, 12).padding(.vertical, 6)
-                    .background(.black.opacity(0.6), in: Capsule())
-                Spacer()
-                fireButton
-            }
-        case .won, .lost:
             VStack(spacing: 10) {
-              Text(state.report).font(.caption.monospacedDigit()).padding(.horizontal, 12).padding(.vertical, 6)
-                .background(.black.opacity(0.6), in: Capsule()).accessibilityIdentifier("ghost.report")
-              HStack {
-                groupPicker
-                levelPicker
-                action("Cambia ingresso", "arrow.uturn.backward", id: "ghost.change", quiet: true) { trial.chooseGate() }
-                action(state.stage == .won ? "Ancora" : "Riprova", "moon.stars.fill", id: "ghost.again") { trial.startGhost() }
-              }
+                HStack(spacing: 12) {
+                    if state.nearCrate {
+                        action("Apri la cassa", "shippingbox.fill", id: "ghost.shop") { trial.openShop() }
+                    }
+                    if let seconds = state.countdown {
+                        action("Ondata \(state.wave + 1) tra \(seconds) s", "forward.fill", id: "ghost.next", quiet: true) { trial.skipPause() }
+                    }
+                }
+                HStack(alignment: .bottom) {
+                    aimButton
+                    round("arrow.clockwise", "Ricarica", id: "ghost.reload") { trial.reload() }
+                    if state.owned.count > 1 {
+                        round("arrow.left.arrow.right", "Cambia arma", id: "ghost.switch") { trial.switchWeapon() }
+                    }
+                    Spacer()
+                    ammunition
+                    Spacer()
+                    fireButton
+                }
+            }
+        case .lost:
+            VStack(spacing: 10) {
+                Text(state.report).font(.caption.monospacedDigit()).multilineTextAlignment(.center)
+                    .padding(.horizontal, 12).padding(.vertical, 6)
+                    .background(.black.opacity(0.6), in: Capsule()).accessibilityIdentifier("ghost.report")
+                setup
+                startRow("Riprova", id: "ghost.again")
             }
         }
     }
 
-    private var groupPicker: some View {
-        Menu {
-            Picker("Fantasmi", selection: $trial.groupSize) {
-                ForEach(Array(GhostPack.sizes), id: \.self) { count in
-                    Text(count == 1 ? "1 fantasma" : "\(count) fantasmi").tag(count)
-                }
-            }
-        } label: {
-            Label("\(trial.groupSize)", systemImage: "person.3.fill").font(.headline.monospacedDigit())
-                .padding(.horizontal, 18).padding(.vertical, 14)
-                .background(.black.opacity(0.6), in: Capsule())
+    private var setup: some View {
+        HStack {
+            action("Ingresso \(state.gates)/\(GhostTrial.maxGates)", "plus", id: "ghost.gate", quiet: true) { trial.addGate() }
+                .disabled(state.gates >= GhostTrial.maxGates).opacity(state.gates < GhostTrial.maxGates ? 1 : 0.45)
+                .accessibilityLabel("Aggiungi ingresso")
+            action("Cassa \(state.crates)/\(GhostTrial.maxCrates)", "shippingbox", id: "ghost.crate", quiet: true) { trial.addCrate() }
+                .disabled(state.crates >= GhostTrial.maxCrates).opacity(state.crates < GhostTrial.maxCrates ? 1 : 0.45)
+                .accessibilityLabel("Aggiungi cassa")
+            action("Azzera", "trash", id: "ghost.reset", quiet: true) { confirmReset = true }
         }
-        .accessibilityLabel("Numero di fantasmi").accessibilityValue("\(trial.groupSize)")
-        .accessibilityIdentifier("ghost.count")
+        .confirmationDialog("Togliere tutti gli ingressi e le casse?", isPresented: $confirmReset, titleVisibility: .visible) {
+            Button("Togli tutto", role: .destructive) { trial.resetLayout() }
+            Button("Annulla", role: .cancel) {}
+        }
+    }
+
+    private func startRow(_ title: String, id: String) -> some View {
+        HStack {
+            levelPicker
+            action(title, "moon.stars.fill", id: id) { trial.start() }
+        }
+    }
+
+    private var ammunition: some View {
+        VStack(spacing: 2) {
+            Text(state.weapon.label).font(.caption.weight(.semibold)).foregroundStyle(ice)
+                .accessibilityIdentifier("ghost.weapon")
+            Text(state.reload > 0 ? "Ricarica…" : state.charge > 0 ? "Carica \(Int(state.charge * 100))%"
+                : "\(state.ammo) / \(state.reserve.map(String.init) ?? "∞")")
+                .font(.title3.weight(.bold).monospacedDigit())
+                .foregroundStyle(state.ammo == 0 && state.reserve == 0 ? Color.red : Color.white)
+        }
+        .padding(.horizontal, 14).padding(.vertical, 6)
+        .background(.black.opacity(0.6), in: RoundedRectangle(cornerRadius: 12))
+    }
+
+    private func round(_ icon: String, _ title: String, id: String, perform: @escaping () -> Void) -> some View {
+        Button(action: perform) {
+            Image(systemName: icon).font(.title2.weight(.bold)).frame(width: 64, height: 64)
+                .background(.black.opacity(0.6), in: Circle())
+        }.accessibilityLabel(title).accessibilityIdentifier(id)
     }
 
     private var levelPicker: some View {
@@ -211,19 +257,19 @@ struct GhostTrialScreen: View {
         .accessibilityAction { trial.setAiming(!state.aiming) }
     }
 
-    /// Spara al contatto del dito, non al rilascio.
+    /// Spara al contatto del dito, non al rilascio; tenendo premuto va a raffica chi ce l'ha.
     private var fireButton: some View {
         Image(systemName: "scope").font(.system(size: 38, weight: .semibold)).frame(width: 92, height: 92)
             .background((firing ? Color.red : .black).opacity(0.6), in: Circle())
             .overlay(Circle().strokeBorder(.white.opacity(0.4), lineWidth: 2))
             .contentShape(Circle())
             .gesture(DragGesture(minimumDistance: 0)
-                .onChanged { _ in if !firing { firing = true; trial.fire() } }
-                .onEnded { _ in firing = false })
-            .onDisappear { firing = false }
+                .onChanged { _ in if !firing { firing = true; trial.setTrigger(true) } }
+                .onEnded { _ in firing = false; trial.setTrigger(false) })
+            .onDisappear { firing = false; trial.setTrigger(false) }
             .accessibilityElement().accessibilityLabel("Spara").accessibilityAddTraits(.isButton)
             .accessibilityIdentifier("ghost.fire").accessibilityValue("\(state.ammo)")
-            .accessibilityAction { trial.fire() }
+            .accessibilityAction { trial.setTrigger(true); trial.setTrigger(false) }
     }
 
     private func action(_ title: String, _ icon: String, id: String, quiet: Bool = false,
@@ -261,6 +307,71 @@ struct GhostTrialScreen: View {
     }
 }
 
+/// Il contenuto di una cassa. Il gioco e' fermo finche' resta aperta.
+private struct GhostShopView: View {
+    @ObservedObject var trial: GhostTrial
+    private let ice = Color(red: 0.72, green: 0.90, blue: 1)
+
+    var body: some View {
+        VStack(spacing: 10) {
+            HStack {
+                Text("Cassa d’armi").font(.title3.weight(.bold))
+                Spacer()
+                Label("\(trial.state.money) €", systemImage: "banknote.fill")
+                    .font(.headline.monospacedDigit()).foregroundStyle(.yellow)
+                Button("Chiudi") { trial.closeShop() }
+                    .font(.headline).foregroundStyle(.black).padding(.horizontal, 18).padding(.vertical, 10)
+                    .background(ice, in: Capsule()).accessibilityIdentifier("shop.close")
+            }
+            Text("Porti la pistola e due armi. Con le mani piene, la nuova sostituisce quella che impugni.")
+                .font(.caption).foregroundStyle(.white.opacity(0.7)).frame(maxWidth: .infinity, alignment: .leading)
+            ScrollView {
+                LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 8) {
+                    ForEach(GhostShop.stock, id: \.self) { kind in row(kind) }
+                }
+            }
+        }
+        .padding(18)
+        .frame(maxWidth: 720, maxHeight: .infinity)
+        .background(Color(red: 0.06, green: 0.08, blue: 0.11).opacity(0.94), in: RoundedRectangle(cornerRadius: 18))
+        .padding(14)
+    }
+
+    private func row(_ kind: WeaponKind) -> some View {
+        let spec = kind.configuration
+        let owned = trial.state.owned.contains(kind)
+        let full = trial.state.stocked.contains(kind)
+        let price = owned ? GhostShop.refillPrice(kind) : GhostShop.price(kind)
+        let enabled = !full && trial.state.money >= price
+        return Button { trial.buy(kind) } label: {
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(spec.name).font(.headline)
+                    Text("Danno \(Int(spec.damage)) · \(spec.magazineCapacity) colpi · \(Self.mode(spec.mode))")
+                        .font(.caption).foregroundStyle(.white.opacity(0.7))
+                }
+                Spacer()
+                VStack(alignment: .trailing, spacing: 2) {
+                    if owned { Text(full ? "Al completo" : "Munizioni").font(.caption).foregroundStyle(ice) }
+                    if !full { Text("\(price) €").font(.headline.monospacedDigit()).foregroundStyle(enabled ? Color.yellow : Color.gray) }
+                }
+            }
+            .padding(12).background(Color.white.opacity(owned ? 0.14 : 0.07), in: RoundedRectangle(cornerRadius: 12))
+            .opacity(enabled || owned ? 1 : 0.6)
+        }
+        .buttonStyle(.plain).disabled(!enabled).accessibilityIdentifier("shop.\(kind.rawValue)")
+    }
+
+    private static func mode(_ mode: FireMode) -> String {
+        switch mode {
+        case .semi: "colpo singolo"
+        case .auto: "a raffica"
+        case .burst(let count): "raffica da \(count)"
+        case .charge: "a carica"
+        }
+    }
+}
+
 struct GhostHomeView: View {
     var body: some View {
         NavigationStack {
@@ -270,8 +381,8 @@ struct GhostHomeView: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 18) {
                         Text("SPETTRI AR").font(.system(size: 40, weight: .black, design: .serif))
-                        Text("Prova dei fantasmi").font(.title3).foregroundStyle(.secondary)
-                        Text("Scansiona la stanza, scegli una porta o una finestra e fermali prima che ti raggiungano.")
+                        Text("Resisti a più ondate che puoi").font(.title3).foregroundStyle(.secondary)
+                        Text("Scansiona la stanza, scegli porte e finestre da cui entreranno, posa le casse d’armi e resisti.")
                             .foregroundStyle(.white.opacity(0.85))
                         NavigationLink { GhostTrialScreen(virtual: false) } label: { row("Gioca nella tua stanza", "arkit", main: true) }
                             .accessibilityIdentifier("home.play")

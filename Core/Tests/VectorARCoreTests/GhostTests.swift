@@ -114,74 +114,6 @@ final class GhostTests: XCTestCase {
         XCTAssertTrue(slapped)
     }
 
-    private func pack(_ count: Int, _ level: GhostLevel = .normal) throws -> GhostPack {
-        GhostPack(gate: try gate(), count: count, level: level)
-    }
-
-    func testPackEntersOneAtATimeAndSpreadsOut() throws {
-        var group = try pack(4)
-        XCTAssertEqual(group.entered, 1)
-        XCTAssertTrue(group.entering)
-        let far = SIMD3<Float>(0, 1.5, 7)
-        for _ in 0..<60 { _ = group.update(dt, player: far) { _ in false } }
-        XCTAssertEqual(group.entered, 1)
-        for _ in 0..<(60 * 14) { _ = group.update(dt, player: far) { _ in false } }
-        XCTAssertEqual(group.entered, 4)
-        XCTAssertFalse(group.entering)
-        for a in 0..<4 {
-            for b in (a + 1)..<4 {
-                XCTAssertGreaterThan(simd_distance(group.members[a].pose.position, group.members[b].pose.position), 0.4)
-            }
-        }
-        XCTAssertEqual(try pack(0).members.count, 1)
-        XCTAssertEqual(try pack(99).members.count, GhostPack.sizes.upperBound)
-    }
-
-    func testPackAttacksInTurnAndEveryoneGetsAChance() throws {
-        for level in GhostLevel.allCases {
-            var group = try pack(5, level)
-            var slappers: Set<Int> = []
-            var closest = Float.infinity
-            for frame in 0..<(60 * 30) {
-                let events = group.update(dt, player: player) { _ in false }
-                XCTAssertLessThanOrEqual(group.members.filter(\.attacking).count, level.attackers)
-                for (member, event) in events {
-                    if case .slap = event { slappers.insert(member) }
-                }
-                guard frame > 60 * 10 else { continue }
-                for a in 0..<4 {
-                    for b in (a + 1)..<5 {
-                        closest = min(closest, simd_distance(group.members[a].pose.position, group.members[b].pose.position))
-                    }
-                }
-            }
-            XCTAssertEqual(slappers.count, 5, level.title)
-            XCTAssertGreaterThan(closest, 0.3, level.title)
-        }
-    }
-
-    /// Fermo e senza sparare si deve perdere, e prima ai livelli piu' alti.
-    func testLevelsGetHarder() throws {
-        var survived: [Float] = []
-        for level in GhostLevel.allCases {
-            var group = try pack(5, level)
-            var health = SurvivorHealth()
-            var time: Float = 0
-            while !health.dead && time < 60 {
-                time += dt
-                health.update(dt)
-                for (_, event) in group.update(dt, player: player, blocked: { _ in false }) {
-                    if case .slap(let damage) = event { health.take(damage) }
-                }
-            }
-            survived.append(time)
-        }
-        XCTAssertLessThan(survived[0], 15)
-        XCTAssertLessThan(survived[1], survived[0])
-        XCTAssertLessThan(survived[2], survived[1])
-        XCTAssertEqual(GhostLevel.allCases.map(\.shots), [2, 3, 4])
-    }
-
     func testFloorMemoryAsksTheRoomOnce() {
         var memory = FloorMemory()
         var asked = 0
@@ -196,35 +128,6 @@ final class GhostTests: XCTestCase {
         XCTAssertEqual(asked, 3)
     }
 
-    func testPackTakesTwoShotsEachAndEnds() throws {
-        var group = try pack(3)
-        for _ in 0..<(60 * 9) { _ = group.update(dt, player: [0, 1.5, 9]) { _ in false } }
-        var shots = 0
-        while group.living > 0 && shots < 20 {
-            let target = try XCTUnwrap(group.members.first(where: \.alive))
-            let eye = SIMD3<Float>(0, 1.5, 9)
-            let aim = simd_normalize(target.pose.world([0, 0.95, 0]) - eye)
-            let hit = try XCTUnwrap(group.intersection(origin: eye, direction: aim, range: 30))
-            _ = group.hit(hit.member, damage: 22, head: hit.head)
-            shots += 1
-        }
-        XCTAssertEqual(shots, 6)
-        XCTAssertFalse(group.finished)
-        for _ in 0..<240 { _ = group.update(dt, player: player) { _ in false } }
-        XCTAssertTrue(group.finished)
-    }
-
-    func testAimingRemovesTheHipCone() {
-        var gun = Sidearm()
-        var widest: Float = 0
-        for _ in 0..<300 {
-            XCTAssertEqual(gun.deviation(aiming: true), .zero)
-            widest = max(widest, simd_length(gun.deviation(aiming: false)))
-        }
-        XCTAssertLessThanOrEqual(widest, gun.hipCone)
-        XCTAssertGreaterThan(widest, gun.hipCone * 0.8)
-    }
-
     /// Voltarsi a destra deve portare la visuale a destra, comunque si tenga il telefono.
     func testGyroFollowsTheScreenInEveryOrientation() {
         // In orizzontale col lato basso a destra, la X del telefono punta in alto.
@@ -236,19 +139,7 @@ final class GhostTests: XCTestCase {
         XCTAssertEqual(GyroLook.portrait.turn(rate: [1, 0]).pitch, 1)
     }
 
-    func testSidearmAndHealth() {
-        var gun = Sidearm()
-        XCTAssertEqual(gun.fire(), .fired)
-        XCTAssertEqual(gun.fire(), .busy)
-        for _ in 0..<16 { gun.update(1); XCTAssertEqual(gun.fire(), .fired) }
-        gun.update(1)
-        XCTAssertEqual(gun.fire(), .empty)
-        XCTAssertTrue(gun.reload())
-        XCTAssertFalse(gun.reload())
-        XCTAssertEqual(gun.fire(), .busy)
-        gun.update(5)
-        XCTAssertEqual(gun.ammo, 17)
-
+    func testHealthComesBackOnlyWhileAlive() {
         var health = SurvivorHealth()
         health.take(25)
         health.update(1)

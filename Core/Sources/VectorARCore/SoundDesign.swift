@@ -6,7 +6,7 @@ public enum SoundCue: String, CaseIterable, Sendable {
     case droneScout, droneSentinel, droneTitan, dronePhantom, musicTension
     case p9, m45, smg9, pdw57, ar556, ak762, lx1, lxc
     case emptyClick, slide, casing
-    case ghostMoan, ghostAttack, ghostSlap, ghostDeath
+    case ghostMoan, ghostAttack, ghostSlap, ghostDeath, ghostInhale, ghostScream
 
     public static func weapon(_ kind: WeaponKind) -> SoundCue {
         switch kind {
@@ -61,7 +61,7 @@ public enum SoundDesign {
         case .nova: profile = (0.42, 350, 65, 0.28, 4, 0.72)
         case .arc: profile = (0.24, 380, 110, 0.52, 4, 0.52)
         case .p9, .m45, .smg9, .pdw57, .ar556, .ak762: return []
-        case .ghostMoan, .ghostAttack, .ghostDeath: return []
+        case .ghostMoan, .ghostAttack, .ghostDeath, .ghostInhale, .ghostScream: return []
         case .ghostSlap: profile = (0.24, 210, 60, 0.74, 5, 0.92)
         case .lx1: profile = (0.15, 2900, 420, 0.05, 4, 0.62)
         case .lxc: profile = (0.36, 1850, 160, 0.19, 3.3, 0.74)
@@ -139,6 +139,9 @@ public enum SoundDesign {
         case .ghostMoan: profile = (1.9, 118, 0.72, 320, 640, 0.35, 0.62)
         case .ghostAttack: profile = (0.75, 150, 1.65, 480, 1150, 0.55, 0.85)
         case .ghostDeath: profile = (1.6, 210, 0.32, 780, 260, 0.62, 0.80)
+        // Il respiro strozzato avvisa, l'urlo acuto parte insieme all'onda.
+        case .ghostInhale: profile = (0.9, 240, 1.9, 700, 1500, 0.86, 0.70)
+        case .ghostScream: profile = (1.15, 520, 0.78, 1250, 2300, 0.42, 0.95)
         default: return nil
         }
         let count = Int(profile.duration * Double(sampleRate))

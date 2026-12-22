@@ -171,11 +171,9 @@ final class GameAudio {
             let index = nextWeaponVoice
             nextWeaponVoice = (index + 1) % weaponVoices.count
             let node = weaponVoices[index]
-            node.stop()
             weaponPitch[index].rate = Float.random(in: 0.97...1.03)
             node.volume = Float(preferences.effectsVolume)
-            node.scheduleBuffer(buffer)
-            node.play()
+            restart(node, with: buffer)
             return
         }
         guard let buffer = buffers[cue], !voices.isEmpty else { return }
@@ -183,12 +181,19 @@ final class GameAudio {
         nextVoice = (nextVoice + 1) % voices.count
         let centered = listener + forward * 0.25
         let source = preferences.spatialAudioEnabled ? position ?? centered : centered
-        node.stop()
         node.position = AVAudio3DPoint(x: source.x, y: source.y, z: source.z)
-        node.renderingAlgorithm = preferences.spatialAudioEnabled && DevicePerformance.tuning(for: preferences.graphicsProfile).preferredFPS == 60 ? .auto : .equalPowerPanning
+        let algorithm: AVAudio3DMixingRenderingAlgorithm = preferences.spatialAudioEnabled
+            && DevicePerformance.tuning(for: preferences.graphicsProfile).preferredFPS == 60 ? .auto : .equalPowerPanning
+        if node.renderingAlgorithm != algorithm { node.renderingAlgorithm = algorithm }
         node.volume = Float(preferences.effectsVolume)
-        node.scheduleBuffer(buffer)
-        node.play()
+        restart(node, with: buffer)
+    }
+
+    /// `stop()` aspetta il motore audio e tiene fermo il fotogramma: a ogni sparo si
+    /// sentiva come uno scatto. Interrompere il suono in corso da' lo stesso risultato.
+    private func restart(_ node: AVAudioPlayerNode, with buffer: AVAudioPCMBuffer) {
+        node.scheduleBuffer(buffer, at: nil, options: .interrupts)
+        if !node.isPlaying { node.play() }
     }
 
     /// Dedicated spatial source for each active drone. The loop stays on the

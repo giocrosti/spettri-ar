@@ -7,6 +7,8 @@ final class GameHaptics {
     private var engine: CHHapticEngine?
     private var patterns: [SoundCue: CHHapticPattern] = [:]
     private var automaticPlayer: (any CHHapticAdvancedPatternPlayer)?
+    /// Un lettore per effetto, riusato: crearne uno a ogni sparo costava quanto un fotogramma.
+    private var players: [SoundCue: any CHHapticAdvancedPatternPlayer] = [:]
     private let light = UIImpactFeedbackGenerator(style: .light)
     private let medium = UIImpactFeedbackGenerator(style: .medium)
     private let heavy = UIImpactFeedbackGenerator(style: .heavy)
@@ -25,6 +27,7 @@ final class GameHaptics {
                 let newEngine = try CHHapticEngine()
                 newEngine.playsHapticsOnly = true
                 try newEngine.start()
+                players = [:]
                 engine = newEngine
             }
             guard let engine else { return }
@@ -35,17 +38,14 @@ final class GameHaptics {
                 pattern = try CHHapticPattern(events: events(for: cue), parameters: [])
                 patterns[cue] = pattern
             }
-            if isContinuous {
-                let player = try engine.makeAdvancedPlayer(with: pattern)
-                try player.start(atTime: CHHapticTimeImmediate)
-                automaticPlayer = player
-            } else {
-                let player = try engine.makePlayer(with: pattern)
-                try player.start(atTime: CHHapticTimeImmediate)
-            }
+            let player = try players[cue] ?? engine.makeAdvancedPlayer(with: pattern)
+            players[cue] = player
+            try player.start(atTime: CHHapticTimeImmediate)
+            if isContinuous { automaticPlayer = player }
         } catch {
             // An interruption may have stopped the engine. Recreate it on the next cue.
             engine = nil
+            players = [:]
             automaticPlayer = nil
             fallback(cue)
         }
@@ -55,6 +55,7 @@ final class GameHaptics {
         stopAutomatic()
         engine?.stop(completionHandler: nil)
         engine = nil
+        players = [:]
     }
 
     func stopAutomatic() {

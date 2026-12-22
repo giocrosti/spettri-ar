@@ -1,0 +1,242 @@
+import XCTest
+import simd
+@testable import VectorARCore
+
+final class GhostMatchTests: XCTestCase {
+    private let dt = Float(1.0 / 60)
+    private let player = SIMD3<Float>(0, 1.5, 3)
+
+    private func gates() throws -> [GhostGate] {
+        [try XCTUnwrap(GhostGate(kind: .door, first: [-0.45, 1.2, 0], second: [0.45, 1.2, 0], viewer: player, floor: 0)),
+         try XCTUnwrap(GhostGate(kind: .window, first: [-3, 1.4, 2.5], second: [-3, 1.4, 3.5], viewer: player, floor: 0))]
+    }
+
+    private func step(_ match: inout GhostMatch, player: SIMD3<Float>? = nil) -> [GhostMatch.Event] {
+        match.update(dt, player: player ?? self.player, sight: { _ in true }, reach: { _, _, range in range },
+                     blocked: { _ in false })
+    }
+
+    private func screamer() throws -> Ghost {
+        var ghost = Ghost(gate: try gates()[0], tuning: WaveRules(level: .hard, wave: 4).tuning(.screamer))
+        for _ in 0..<600 where ghost.phase == .emerging { _ = ghost.update(dt, player: player) { _ in false } }
+        return ghost
+    }
+
+    func testWavesGrowAndScreamersArriveLater() {
+        for level in GhostLevel.allCases {
+            var before = WaveRules(level: level, wave: 1)
+            XCTAssertFalse(before.lineup.contains(.screamer))
+            for wave in 2...25 {
+                let rules = WaveRules(level: level, wave: wave)
+                XCTAssertGreaterThanOrEqual(rules.count, before.count)
+                XCTAssertGreaterThanOrEqual(rules.crowd, before.crowd)
+                XCTAssertGreaterThan(rules.tuning(.shroud).health, before.tuning(.shroud).health)
+                XCTAssertLessThanOrEqual(rules.crowd, GhostHorde.crowd)
+                XCTAssertEqual(rules.lineup.count, rules.count)
+                before = rules
+            }
+            XCTAssertTrue(before.lineup.contains(.screamer))
+            XCTAssertLessThan(before.lineup.filter { $0 == .screamer }.count, before.count / 2)
+        }
+        // All'inizio bastano due colpi di pistola.
+        let pistol = WeaponKind.p9.configuration.damage
+        XCTAssertLessThanOrEqual(WaveRules(level: .hard, wave: 1).tuning(.shroud).health, pistol * 2)
+        XCTAssertGreaterThan(WaveRules(level: .normal, wave: 1).tuning(.shroud).health, pistol)
+    }
+
+    func testHordeUsesEveryGateAndRespectsTheCrowd() throws {
+        let rules = WaveRules(level: .nightmare, wave: 6)
+        var horde = GhostHorde(gates: try gates(), rules: rules)
+        var used: Set<Float> = []
+        var slappers: Set<Int> = []
+        var screams = 0
+        var closest = Float.infinity
+        for frame in 0..<(60 * 60) {
+            for (slot, event) in horde.update(dt, player: player, blocked: { _ in false }) {
+                if case .slap = event { slappers.insert(slot) }
+                if event == .scream { screams += 1 }
+            }
+            let present = horde.slots.compactMap { $0 }.filter(\.alive)
+            for ghost in present { used.insert(ghost.gate.center.x) }
+            XCTAssertLessThanOrEqual(present.count, rules.crowd)
+            XCTAssertLessThanOrEqual(present.filter { $0.kind == .shroud && $0.attacking }.count, rules.attackers)
+            XCTAssertLessThanOrEqual(present.filter { $0.kind == .screamer && $0.attacking }.count, rules.screamersAtOnce)
+            guard frame > 60 * 20 else { continue }
+            for (index, ghost) in present.enumerated() {
+                for other in present.dropFirst(index + 1) {
+                    closest = min(closest, simd_distance(ghost.pose.position, other.pose.position))
+                }
+            }
+        }
+        XCTAssertEqual(used.count, 2)
+        XCTAssertGreaterThanOrEqual(slappers.count, 3)
+        XCTAssertGreaterThan(closest, 0.25)
+    }
+
+    func testClearingAHordeReusesSlotsAndEnds() throws {
+        let rules = WaveRules(level: .hard, wave: 6)
+        var horde = GhostHorde(gates: try gates(), rules: rules)
+        var fallen = 0
+        for _ in 0..<(60 * 240) where !horde.finished {
+            _ = horde.update(dt, player: player) { _ in false }
+            for slot in horde.slots.indices where horde.slots[slot]?.phase == .hunting {
+                if horde.hit(slot, damage: 1_000, head: false) { fallen += 1 }
+            }
+        }
+        XCTAssertTrue(horde.finished)
+        XCTAssertEqual(fallen, rules.count)
+        XCTAssertEqual(horde.serials.reduce(0, +), rules.count)
+    }
+
+    func testScreamerKeepsItsDistanceAndScreams() throws {
+        var ghost = try screamer()
+        XCTAssertEqual(ghost.phase, .hunting)
+        var events: [GhostEvent] = []
+        for _ in 0..<(60 * 12) { events += ghost.update(dt, player: player) { _ in false } }
+        XCTAssertGreaterThanOrEqual(events.filter { $0 == .scream }.count, 2)
+        XCTAssertFalse(events.contains { if case .slap = $0 { true } else { false } })
+        let place = ghost.pose.position
+        XCTAssertGreaterThan(hypot(place.x - player.x, place.z - player.z), 1.8)
+    }
+
+    func testScreamerWithoutSightComesCloser() throws {
+        var ghost = try screamer()
+        var events: [GhostEvent] = []
+        for _ in 0..<300 { events += ghost.update(dt, player: player, sight: false) { _ in false } }
+        XCTAssertFalse(events.contains(.windup))
+        let place = ghost.pose.position
+        XCTAssertLessThan(hypot(place.x - player.x, place.z - player.z), 2)
+    }
+
+    func testScreamHitsWhoStaysAndMissesWhoMovesOrHides() throws {
+        func outcome(_ at: SIMD3<Float>, reach: Float) throws -> ScreamWave.Outcome {
+            var scream = try XCTUnwrap(ScreamWave(id: 0, origin: [0, 1.5, 0], target: player, speed: 3.5, reach: reach))
+            for _ in 0..<600 {
+                let result = scream.update(dt, player: at)
+                if result != .flying { return result }
+            }
+            return .flying
+        }
+        XCTAssertEqual(try outcome(player, reach: 7), .hit)
+        XCTAssertEqual(try outcome(player + [0.7, 0, 0], reach: 7), .spent)
+        XCTAssertEqual(try outcome(player, reach: 1.5), .spent)
+        XCTAssertNil(ScreamWave(id: 0, origin: player, target: player, speed: 3, reach: 7))
+    }
+
+    func testAMatchPaysHealsAndMovesOn() throws {
+        var match = GhostMatch(level: .normal, gates: try gates())
+        match.harmless = true
+        var cleared = false
+        for _ in 0..<(60 * 180) where !cleared {
+            for event in step(&match) {
+                if case .waveCleared(let wave, _) = event { XCTAssertEqual(wave, 1); cleared = true }
+            }
+            if let ghost = match.horde.slots.compactMap({ $0 }).first(where: { $0.phase == .hunting }) {
+                let aim = simd_normalize(ghost.pose.world([0, 0.95, 0]) - player)
+                XCTAssertTrue(match.shoot(origin: player, direction: aim, cover: 0.2).isEmpty)
+                _ = match.shoot(origin: player, direction: aim, cover: nil)
+            }
+        }
+        XCTAssertTrue(cleared)
+        XCTAssertEqual(match.kills, 4)
+        // Quattro uccisioni in due colpi, piu' il premio dell'ondata.
+        XCTAssertGreaterThanOrEqual(match.money, 100 + 4 * 80 + 125)
+        XCTAssertEqual(match.phase, .pause)
+        match.skipPause()
+        for _ in 0..<60 { _ = step(&match) }
+        XCTAssertEqual(match.wave, 2)
+    }
+
+    /// Fermo e senza sparare si deve perdere, e prima ai livelli piu' alti.
+    func testStandingStillLosesSoonerOnHarderLevels() throws {
+        let times = try GhostLevel.allCases.map { level in
+            var match = GhostMatch(level: level, gates: try gates())
+            var time: Float = 0
+            while match.phase != .lost && time < 120 { _ = step(&match); time += dt }
+            return time
+        }
+        XCTAssertLessThan(times[0], 60)
+        XCTAssertLessThan(times[1], times[0])
+        XCTAssertLessThan(times[2], times[1])
+    }
+
+    func testPistolIsPreciseAimedAndNeverRunsDry() {
+        var gun = Firearm()
+        var widest: Float = 0
+        for _ in 0..<300 {
+            XCTAssertEqual(gun.deviation(aiming: true), .zero)
+            widest = max(widest, simd_length(gun.deviation(aiming: false)))
+        }
+        XCTAssertLessThanOrEqual(widest, gun.hipCone)
+        XCTAssertGreaterThan(widest, gun.hipCone * 0.8)
+        var fired = 0
+        for frame in 0..<(60 * 60) {
+            if gun.update(dt, held: frame % 20 < 10) == .fired { fired += 1 }
+            if gun.ammo == 0 { gun.reload() }
+        }
+        XCTAssertGreaterThan(fired, gun.spec.magazineCapacity * 4)
+        XCTAssertNil(gun.reserve)
+    }
+
+    func testHoldingFiresAutomaticsAtTheirCadenceOnly() {
+        var rifle = Firearm(.ar556)
+        var pistol = Firearm()
+        var shots = (rifle: 0, pistol: 0)
+        for _ in 0..<60 {
+            if rifle.update(dt, held: true) == .fired { shots.rifle += 1 }
+            if pistol.update(dt, held: true) == .fired { shots.pistol += 1 }
+        }
+        XCTAssertEqual(shots.pistol, 1)
+        XCTAssertEqual(Float(shots.rifle), rifle.spec.shotsPerSecond, accuracy: 1.5)
+    }
+
+    func testReserveRunsOutAndRefills() {
+        var gun = Firearm(.m45)
+        for _ in 0..<(60 * 200) {
+            _ = gun.update(dt, held: false)
+            _ = gun.update(dt, held: true)
+            if gun.ammo == 0 { gun.reload() }
+        }
+        XCTAssertEqual(gun.ammo, 0)
+        XCTAssertEqual(gun.reserve, 0)
+        XCTAssertFalse(gun.reload())
+        gun.refill()
+        XCTAssertTrue(gun.full)
+    }
+
+    func testChargeWeaponNeedsToBeHeld() {
+        var gun = Firearm(.lxc)
+        for _ in 0..<10 { XCTAssertNil(gun.update(dt, held: true)) }
+        XCTAssertGreaterThan(gun.charge, 0)
+        XCTAssertNil(gun.update(dt, held: false))
+        XCTAssertEqual(gun.charge, 0)
+        var fired = false
+        for _ in 0..<90 where !fired { fired = gun.update(dt, held: true) == .fired }
+        XCTAssertTrue(fired)
+    }
+
+    func testBuyingWeaponsAndAmmunition() {
+        var arsenal = Arsenal()
+        var money = 400
+        XCTAssertEqual(arsenal.buy(.m45, money: &money), .tooExpensive)
+        XCTAssertEqual(money, 400)
+        money = 10_000
+        XCTAssertEqual(arsenal.buy(.m45, money: &money), .bought)
+        XCTAssertEqual(money, 9_500)
+        XCTAssertEqual(arsenal.current.kind, .m45)
+        XCTAssertEqual(arsenal.buy(.m45, money: &money), .full)
+        XCTAssertEqual(arsenal.buy(.ar556, money: &money), .bought)
+        // Terza arma: prende il posto di quella impugnata, mai della pistola.
+        XCTAssertEqual(arsenal.buy(.ak762, money: &money), .bought)
+        XCTAssertEqual(arsenal.weapons.map(\.kind), [.p9, .m45, .ak762])
+        arsenal.next()
+        XCTAssertEqual(arsenal.current.kind, .p9)
+        XCTAssertEqual(arsenal.buy(.lx1, money: &money), .bought)
+        XCTAssertEqual(arsenal.weapons.map(\.kind), [.p9, .lx1, .ak762])
+        for _ in 0..<60 { _ = arsenal.update(dt, held: false) }
+        XCTAssertEqual(arsenal.switching, 0)
+        XCTAssertEqual(arsenal.update(dt, held: true), .fired)
+        XCTAssertEqual(arsenal.buy(.lx1, money: &money), .refilled)
+        XCTAssertTrue(GhostShop.stock.allSatisfy { GhostShop.price($0) > GhostShop.refillPrice($0) })
+    }
+}
