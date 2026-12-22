@@ -193,6 +193,15 @@ public struct Ghost: Sendable {
         return body.map { ($0, false) }
     }
 
+    /// Spostamento imposto dal gruppo per non finire uno dentro l'altro.
+    mutating func nudge(_ offset: SIMD2<Float>, blocked: (SIMD2<Float>) -> Bool) {
+        let next = ground + offset
+        guard !blocked(next) else { return }
+        ground = next
+        pose.position.x = next.x
+        pose.position.z = next.y
+    }
+
     private mutating func enter(_ next: Phase) {
         phase = next
         phaseTime = 0
@@ -454,6 +463,6 @@ public struct SurvivorHealth: Sendable {
     public mutating func update(_ dt: Float) {
         guard dt.isFinite, dt > 0, !dead else { return }
         sinceHit += dt
-        if sinceHit > 5 { value = min(100, value + 20 * dt) }
+        if sinceHit > 6 { value = min(100, value + 8 * dt) }
     }
 }

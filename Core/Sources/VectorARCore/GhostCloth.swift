@@ -53,6 +53,11 @@ public struct GhostCloth: Sendable {
         let order: Float
     }
 
+    private struct Shape: Sendable {
+        var positions: [SIMD3<Float>]
+        var normals: [SIMD3<Float>]
+    }
+
     private struct Capsule: Sendable {
         var a: SIMD3<Float>
         var b: SIMD3<Float>
@@ -64,6 +69,9 @@ public struct GhostCloth: Sendable {
     /// Quanto resta della larghezza naturale. Si stringe la figura gia' simulata:
     /// rimpicciolendo corpo e stoffa l'orlo si riapre e il guadagno sparisce.
     public static let slimness: Float = 0.8
+    /// Passo della stoffa. Meta' dei fotogrammi: quelli in mezzo li riempie `present`.
+    /// Con passi piu' corti e' piu' rigida e si allarga, oltre a costare il doppio.
+    public static let tick: Float = 1.0 / 30
     private static let headRadius: Float = 0.158
     private static let substeps = 5
     private static let maxSpeed: Float = 4
@@ -74,26 +82,33 @@ public struct GhostCloth: Sendable {
     public private(set) var positions: [SIMD3<Float>]
     public private(set) var normals: [SIMD3<Float>]
     public private(set) var collapsed = false
+    /// Le ultime due forme calcolate, fra cui si muove quella mostrata.
+    private var earlier: Shape
+    private var latest: Shape
     /// La stoffa come la vede la simulazione, prima di essere stretta.
     private var simulated: [SIMD3<Float>]
     private var previous: [SIMD3<Float>]
     private var velocities: [SIMD3<Float>]
-    private let pins: [SIMD3<Float>]
-    private let pinned: [Bool]
+    /// Punti che seguono la testa, con la loro posizione locale.
+    private let pins: [(cell: Int, local: SIMD3<Float>)]
+    /// Zero per i punti legati alla testa, uno per gli altri.
+    private let freedom: [Float]
     private let links: [Link]
+    /// Senza i legami fra due punti fissi, che non correggono niente.
+    private let livingLinks: [Link]
     private var body: [Capsule]
     private var pose: GhostPose
     private var time: Float = 0
 
-    public init(side requested: Int = 41, pose: GhostPose) {
+    public init(side requested: Int = 31, pose: GhostPose) {
         let side = max(9, requested)
         self.side = side
         self.pose = pose
         let count = side * side
         var rest = [SIMD2<Float>](repeating: .zero, count: count)
         var points = [SIMD3<Float>](repeating: .zero, count: count)
-        var pins = points
-        var pinned = [Bool](repeating: false, count: count)
+        var pins: [(cell: Int, local: SIMD3<Float>)] = []
+        var freedom = [Float](repeating: 1, count: count)
         let radius = Self.headRadius
         let head = Self.headCenter
         let dome = radius * 1.35
@@ -136,8 +151,8 @@ public struct GhostCloth: Sendable {
                     let below = max(0, r - 1.62 * radius)
                     let out: Float = sin(arc) * radius - below * 0.10
                     let level: Float = head.y + cos(arc) * radius - below * 0.99
-                    pins[k] = SIMD3<Float>(sine * out * 0.93, level, head.z + cosine * out * 1.04)
-                    pinned[k] = true
+                    pins.append((k, SIMD3<Float>(sine * out * 0.93, level, head.z + cosine * out * 1.04)))
+                    freedom[k] = 0
                 }
             }
         }
@@ -170,7 +185,7 @@ public struct GhostCloth: Sendable {
             for i in 0..<(side - 1) {
                 let edge = min(min(i, j), min(side - 2 - i, side - 2 - j))
                 if edge < 1 && Self.noise(i + 9, j + 2) < 0.42 { continue }
-                if edge < 3 && Self.noise(i / 2 + 7, j / 2 + 3) < 0.10 { continue }
+                if edge < 2 && Self.noise(i / 2 + 7, j / 2 + 3) < 0.10 { continue }
                 let a = UInt32(j * side + i)
                 let c = a + UInt32(side)
                 triangles += [a, c, a + 1, a + 1, c, c + 1]
@@ -184,12 +199,15 @@ public struct GhostCloth: Sendable {
         self.velocities = [SIMD3<Float>](repeating: .zero, count: count)
         self.normals = [SIMD3<Float>](repeating: [0, 1, 0], count: count)
         self.pins = pins
-        self.pinned = pinned
+        self.freedom = freedom
         self.links = links
+        self.livingLinks = links.filter { freedom[$0.a] + freedom[$0.b] > 0 }
         self.triangles = triangles
         self.body = Self.capsules(pose)
-        narrow()
-        updateNormals()
+        self.earlier = Shape(positions: points, normals: normals)
+        self.latest = earlier
+        refresh()
+        earlier = latest
     }
 
     /// Il corpo svanisce: resta un lenzuolo vuoto che cade.
@@ -221,8 +239,8 @@ public struct GhostCloth: Sendable {
         x.withUnsafeMutableBufferPointer { x in
             p.withUnsafeMutableBufferPointer { p in
                 v.withUnsafeMutableBufferPointer { v in
-                    Self.advance(settings, x: x, p: p, v: v, rest: rest, pins: pins, pinned: pinned,
-                                 links: links, start: body, target: target)
+                    Self.advance(settings, x: x, p: p, v: v, rest: rest, pins: pins, freedom: freedom,
+                                 links: collapsed ? links : livingLinks, start: body, target: target)
                 }
             }
         }
@@ -232,8 +250,17 @@ public struct GhostCloth: Sendable {
         time += h * Float(Self.substeps)
         body = target
         pose = next
-        narrow()
-        updateNormals()
+        earlier = latest
+        refresh()
+    }
+
+    /// Forma da mostrare fra gli ultimi due passi: zero il penultimo, uno l'ultimo.
+    public mutating func present(_ blend: Float) {
+        let t = min(1, max(0, blend))
+        for k in positions.indices {
+            positions[k] = earlier.positions[k] + (latest.positions[k] - earlier.positions[k]) * t
+            normals[k] = earlier.normals[k] + (latest.normals[k] - earlier.normals[k]) * t
+        }
     }
 
     /// Un passo per ogni lenzuolo, ognuno su un core: e' il conto piu' caro del fotogramma.
@@ -261,13 +288,16 @@ public struct GhostCloth: Sendable {
         return axis * (simd_dot(point - pose.position, axis) * amount)
     }
 
-    private mutating func narrow() {
+    /// Forma stretta e normali dell'ultimo passo.
+    private mutating func refresh() {
         let axis = SIMD3<Float>(cos(pose.yaw), 0, -sin(pose.yaw))
         let center = pose.position
         for k in simulated.indices {
             let point = simulated[k]
             positions[k] = point + axis * (simd_dot(point - center, axis) * (Self.slimness - 1))
         }
+        updateNormals()
+        latest = Shape(positions: positions, normals: normals)
     }
 
     private struct Step {
@@ -282,86 +312,98 @@ public struct GhostCloth: Sendable {
     private static func advance(_ step: Step, x: UnsafeMutableBufferPointer<SIMD3<Float>>,
                                 p: UnsafeMutableBufferPointer<SIMD3<Float>>,
                                 v: UnsafeMutableBufferPointer<SIMD3<Float>>,
-                                rest: [SIMD2<Float>], pins: [SIMD3<Float>], pinned: [Bool],
+                                rest: [SIMD2<Float>], pins: [(cell: Int, local: SIMD3<Float>)], freedom: [Float],
                                 links: [Link], start: [Capsule], target: [Capsule]) {
         let h = step.h, dead = step.dead, floor = step.floor
         let gravity: Float = dead ? -7.5 : -6
         let drag: Float = (dead ? 0.9 : 1.5) * h
         let count = x.count
         let inverseStep = 1 / h
+        // Vento e testa si calcolano una volta per passo: seni e coseni pesavano
+        // quanto i legami, e in un trentesimo di secondo cambiano appena.
+        let wind = rest.map { r -> SIMD3<Float> in
+            let phaseX: Float = step.clock * 1.3 + r.y * 4 + r.x * 2
+            let phaseY: Float = step.clock * 1.7 + r.x * 3 - r.y * 3
+            let phaseZ: Float = step.clock * 1.05 + r.x * 5
+            return SIMD3<Float>(0.42 * sin(phaseX), 0.25 * sin(phaseY), 0.42 * sin(phaseZ))
+        }
+        let held: [(cell: Int, from: SIMD3<Float>, to: SIMD3<Float>)] = dead ? [] : pins.map { pin in
+            (cell: pin.cell, from: step.from.world(pin.local), to: step.to.world(pin.local))
+        }
+        let weights = dead ? [Float](repeating: 1, count: count) : freedom
         var colliders = target
-        var clock = step.clock
-        for substep in 1...Self.substeps {
-            let fraction = Float(substep) / Float(Self.substeps)
-            clock += h
-            for index in colliders.indices {
-                colliders[index].a = simd_mix(start[index].a, target[index].a, SIMD3(repeating: fraction))
-                colliders[index].b = simd_mix(start[index].b, target[index].b, SIMD3(repeating: fraction))
-                colliders[index].radius = target[index].radius + 0.010
-            }
-
-            for k in 0..<count {
-                let r = rest[k]
-                let phaseX: Float = clock * 1.3 + r.y * 4 + r.x * 2
-                let phaseY: Float = clock * 1.7 + r.x * 3 - r.y * 3
-                let phaseZ: Float = clock * 1.05 + r.x * 5
-                let wind = SIMD3<Float>(0.42 * sin(phaseX), 0.25 * sin(phaseY), 0.42 * sin(phaseZ))
-                v[k] += (wind - v[k]) * drag
-                v[k].y += gravity * h
-                p[k] = x[k]
-                x[k] += v[k] * h
-                if !dead && pinned[k] {
-                    let a = step.from.world(pins[k])
-                    x[k] = a + (step.to.world(pins[k]) - a) * fraction
+        wind.withUnsafeBufferPointer { wind in
+        weights.withUnsafeBufferPointer { weights in
+        links.withUnsafeBufferPointer { links in
+        colliders.withUnsafeMutableBufferPointer { colliders in
+            for substep in 1...Self.substeps {
+                let fraction = Float(substep) / Float(Self.substeps)
+                for index in 0..<colliders.count {
+                    colliders[index].a = start[index].a + (target[index].a - start[index].a) * fraction
+                    colliders[index].b = start[index].b + (target[index].b - start[index].b) * fraction
+                    colliders[index].radius = target[index].radius + 0.010
                 }
-            }
 
-            for _ in 0..<2 {
-                for link in links {
-                    let freeA: Float = !dead && pinned[link.a] ? 0 : 1
-                    let freeB: Float = !dead && pinned[link.b] ? 0 : 1
-                    let weight = freeA + freeB
-                    guard weight > 0 else { continue }
-                    let delta = x[link.b] - x[link.a]
-                    let distance = max(1e-6, simd_length(delta))
-                    let stiffness = distance < link.length ? link.compress : link.stretch
-                    let correction = delta * ((distance - link.length) / distance * stiffness / weight)
-                    x[link.a] += correction * freeA
-                    x[link.b] -= correction * freeB
+                for k in 0..<count {
+                    var speed = v[k]
+                    speed += (wind[k] - speed) * drag
+                    speed.y += gravity * h
+                    p[k] = x[k]
+                    x[k] += speed * h
                 }
-            }
+                for pin in held { x[pin.cell] = pin.from + (pin.to - pin.from) * fraction }
 
-            for k in 0..<count {
-                if !dead && !pinned[k] {
-                    for capsule in colliders {
-                        let axis = capsule.b - capsule.a
-                        let offset = x[k] - capsule.a
-                        let squared = simd_length_squared(axis)
-                        let t = squared > 1e-9 ? min(1, max(0, simd_dot(offset, axis) / squared)) : 0
-                        let away = offset - axis * t
-                        let distance = simd_length(away)
-                        guard distance < capsule.radius, distance > 1e-6 else { continue }
-                        x[k] += away * ((capsule.radius - distance) / distance)
-                        p[k] += (x[k] - p[k]) * 0.25
+                for _ in 0..<2 {
+                    for index in 0..<links.count {
+                        let link = links[index]
+                        let freeA = weights[link.a], freeB = weights[link.b]
+                        let delta = x[link.b] - x[link.a]
+                        let distance = max(1e-6, simd_length(delta))
+                        let stiffness = distance < link.length ? link.compress : link.stretch
+                        let correction = delta * ((distance - link.length) * stiffness / (distance * (freeA + freeB)))
+                        x[link.a] += correction * freeA
+                        x[link.b] -= correction * freeB
                     }
                 }
-                if x[k].y < floor + 0.008 {
-                    x[k].y = floor + 0.008
-                    p[k].x += (x[k].x - p[k].x) * 0.6
-                    p[k].z += (x[k].z - p[k].z) * 0.6
+
+                for k in 0..<count {
+                    if !dead && weights[k] > 0 {
+                        for index in 0..<colliders.count {
+                            let capsule = colliders[index]
+                            let axis = capsule.b - capsule.a
+                            let offset = x[k] - capsule.a
+                            let squared = simd_length_squared(axis)
+                            let t = squared > 1e-9 ? min(1, max(0, simd_dot(offset, axis) / squared)) : 0
+                            let away = offset - axis * t
+                            let near = simd_length_squared(away)
+                            // Quasi tutti i punti sono lontani: la radice solo per chi tocca.
+                            guard near < capsule.radius * capsule.radius, near > 1e-12 else { continue }
+                            let distance = near.squareRoot()
+                            x[k] += away * ((capsule.radius - distance) / distance)
+                            p[k] += (x[k] - p[k]) * 0.25
+                        }
+                    }
+                    if x[k].y < floor + 0.008 {
+                        x[k].y = floor + 0.008
+                        p[k].x += (x[k].x - p[k].x) * 0.6
+                        p[k].z += (x[k].z - p[k].z) * 0.6
+                    }
+                    var speed = (x[k] - p[k]) * inverseStep
+                    let length = simd_length(speed)
+                    // Una correzione brusca non deve diventare un'esplosione.
+                    if length > Self.maxSpeed { speed *= Self.maxSpeed / length }
+                    v[k] = speed
                 }
-                var speed = (x[k] - p[k]) * inverseStep
-                let length = simd_length(speed)
-                // Una correzione brusca non deve diventare un'esplosione.
-                if length > Self.maxSpeed { speed *= Self.maxSpeed / length }
-                v[k] = speed
             }
+        }
+        }
+        }
         }
     }
 
     /// Porta la stoffa a riposo prima che il fantasma si veda.
     public mutating func settle(pose: GhostPose, floor: Float, seconds: Float = 1.5) {
-        for _ in 0..<Int(max(0, seconds) * 60) { step(1.0 / 60, pose: pose, floor: floor) }
+        for _ in 0..<Int(max(0, seconds) / Self.tick) { step(Self.tick, pose: pose, floor: floor) }
     }
 
     public func anchor(at point: SIMD2<Float>) -> Anchor {

@@ -114,7 +114,9 @@ final class GhostTests: XCTestCase {
         XCTAssertTrue(slapped)
     }
 
-    private func pack(_ count: Int) throws -> GhostPack { GhostPack(gate: try gate(), count: count) }
+    private func pack(_ count: Int, _ level: GhostLevel = .normal) throws -> GhostPack {
+        GhostPack(gate: try gate(), count: count, level: level)
+    }
 
     func testPackEntersOneAtATimeAndSpreadsOut() throws {
         var group = try pack(4)
@@ -136,22 +138,62 @@ final class GhostTests: XCTestCase {
     }
 
     func testPackAttacksInTurnAndEveryoneGetsAChance() throws {
-        var group = try pack(3)
-        var slappers: Set<Int> = []
-        var lastSlap = -Float.infinity
-        for frame in 0..<(60 * 40) {
-            let events = group.update(dt, player: player) { _ in false }
-            XCTAssertLessThanOrEqual(group.members.filter(\.attacking).count, 1)
-            for (member, event) in events {
-                guard case .slap = event else { continue }
-                let time = Float(frame) * dt
-                // Fra una manata e l'altra resta il tempo di arretrare.
-                XCTAssertGreaterThan(time - lastSlap, 1.4)
-                lastSlap = time
-                slappers.insert(member)
+        for level in GhostLevel.allCases {
+            var group = try pack(5, level)
+            var slappers: Set<Int> = []
+            var closest = Float.infinity
+            for frame in 0..<(60 * 30) {
+                let events = group.update(dt, player: player) { _ in false }
+                XCTAssertLessThanOrEqual(group.members.filter(\.attacking).count, level.attackers)
+                for (member, event) in events {
+                    if case .slap = event { slappers.insert(member) }
+                }
+                guard frame > 60 * 10 else { continue }
+                for a in 0..<4 {
+                    for b in (a + 1)..<5 {
+                        closest = min(closest, simd_distance(group.members[a].pose.position, group.members[b].pose.position))
+                    }
+                }
             }
+            XCTAssertEqual(slappers.count, 5, level.title)
+            XCTAssertGreaterThan(closest, 0.3, level.title)
         }
-        XCTAssertEqual(slappers.count, 3)
+    }
+
+    /// Fermo e senza sparare si deve perdere, e prima ai livelli piu' alti.
+    func testLevelsGetHarder() throws {
+        var survived: [Float] = []
+        for level in GhostLevel.allCases {
+            var group = try pack(5, level)
+            var health = SurvivorHealth()
+            var time: Float = 0
+            while !health.dead && time < 60 {
+                time += dt
+                health.update(dt)
+                for (_, event) in group.update(dt, player: player, blocked: { _ in false }) {
+                    if case .slap(let damage) = event { health.take(damage) }
+                }
+            }
+            survived.append(time)
+        }
+        XCTAssertLessThan(survived[0], 15)
+        XCTAssertLessThan(survived[1], survived[0])
+        XCTAssertLessThan(survived[2], survived[1])
+        XCTAssertEqual(GhostLevel.allCases.map(\.shots), [2, 3, 4])
+    }
+
+    func testFloorMemoryAsksTheRoomOnce() {
+        var memory = FloorMemory()
+        var asked = 0
+        let query: (SIMD2<Float>) -> Bool = { point in asked += 1; return point.x > 1 }
+        XCTAssertFalse(memory.blocked([0.51, 2], now: 0, query: query))
+        XCTAssertFalse(memory.blocked([0.49, 2.02], now: 1, query: query))
+        XCTAssertEqual(asked, 1)
+        XCTAssertTrue(memory.blocked([1.5, 2], now: 1, query: query))
+        XCTAssertFalse(memory.blocked([0.5, 2], now: 4, query: query))
+        XCTAssertEqual(asked, 3)
+        XCTAssertTrue(memory.blocked([.nan, 0], now: 4, query: query))
+        XCTAssertEqual(asked, 3)
     }
 
     func testPackTakesTwoShotsEachAndEnds() throws {
@@ -221,15 +263,15 @@ final class GhostTests: XCTestCase {
 }
 
 final class GhostClothTests: XCTestCase {
-    private let dt = Float(1.0 / 60)
+    private let dt = GhostCloth.tick
 
     func testSheetHangsOverTheBodyWithoutTearing() {
         var pose = GhostPose(position: [0, 0.1, 0])
         var cloth = GhostCloth(pose: pose)
         cloth.settle(pose: pose, floor: 0)
-        for frame in 0..<60 {
+        for frame in 0..<30 {
             pose.position.z += 0.65 * dt
-            if frame > 30 { pose.leftHand = [-0.4, 1.74, 0.34]; pose.rightHand = [0.4, 1.71, 0.34] }
+            if frame > 15 { pose.leftHand = [-0.4, 1.74, 0.34]; pose.rightHand = [0.4, 1.71, 0.34] }
             cloth.step(dt, pose: pose, floor: 0)
         }
         XCTAssertTrue(cloth.positions.allSatisfy { $0.x.isFinite && $0.y.isFinite && $0.z.isFinite })
@@ -279,12 +321,28 @@ final class GhostClothTests: XCTestCase {
         for cloth in group { XCTAssertEqual(cloth.positions, alone.positions) }
     }
 
+    func testPresentMovesBetweenTheLastTwoSteps() {
+        var pose = GhostPose(position: [0, 0.1, 0])
+        var cloth = GhostCloth(pose: pose)
+        cloth.settle(pose: pose, floor: 0, seconds: 0.5)
+        let old = cloth.positions
+        pose.position.z += 0.04
+        cloth.step(dt, pose: pose, floor: 0)
+        let new = cloth.positions
+        cloth.present(0)
+        XCTAssertEqual(cloth.positions, old)
+        cloth.present(0.5)
+        XCTAssertEqual(cloth.positions[400].z, (old[400].z + new[400].z) / 2, accuracy: 0.0001)
+        cloth.present(1)
+        XCTAssertEqual(cloth.positions[400].z, new[400].z, accuracy: 0.0001)
+    }
+
     func testCollapseReachesTheFloor() {
         let pose = GhostPose(position: [0, 0.1, 0])
         var cloth = GhostCloth(pose: pose)
         cloth.settle(pose: pose, floor: 0, seconds: 1)
         cloth.collapse()
-        for _ in 0..<150 { cloth.step(dt, pose: pose, floor: 0) }
+        for _ in 0..<75 { cloth.step(dt, pose: pose, floor: 0) }
         XCTAssertLessThan(cloth.positions.map(\.y).max() ?? 9, 0.75)
         XCTAssertTrue(cloth.positions.allSatisfy { $0.y >= 0.007 })
     }

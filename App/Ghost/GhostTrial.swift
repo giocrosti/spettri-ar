@@ -19,6 +19,8 @@ struct GhostTrialState: Equatable {
     var kills = 0
     var total = 1
     var aiming = false
+    /// Misure di fluidita' dell'ultima partita.
+    var report = ""
     var onTarget = false
     var hitSequence = 0
     var hitWasHead = false
@@ -34,6 +36,7 @@ final class GhostTrial: ObservableObject {
     @Published private(set) var state = GhostTrialState()
     @Published var gateKind = GhostGate.Kind.door
     @Published var groupSize = 3
+    @Published var level = GhostLevel.hard
 
     let virtual: Bool
     private let capabilities = ScanCapabilities()
@@ -54,6 +57,9 @@ final class GhostTrial: ObservableObject {
     private var gateVisual: GhostGateVisual?
     private var pack: GhostPack?
     private var visuals: [GhostVisual] = []
+    private var memory = FloorMemory()
+    private var clothSteps = 0
+    private var meter = FrameMeter()
     private var gun = Sidearm()
     private var health = SurvivorHealth()
     private var nextMoan: TimeInterval = 0
@@ -63,7 +69,10 @@ final class GhostTrial: ObservableObject {
     init(virtual: Bool) {
         self.virtual = virtual
         #if DEBUG
-        if ProcessInfo.processInfo.arguments.contains("-SingleGhost") { groupSize = 1 }
+        if ProcessInfo.processInfo.arguments.contains("-SingleGhost") {
+            groupSize = 1
+            level = .normal
+        }
         #endif
     }
 
@@ -215,12 +224,12 @@ final class GhostTrial: ObservableObject {
     func startGhost() {
         guard let gate, let view, [.ready, .won, .lost].contains(draft.stage) else { return }
         clearMatch()
-        let pack = GhostPack(gate: gate, count: groupSize)
+        let pack = GhostPack(gate: gate, count: groupSize, level: level)
         let resting = GhostVisual.restingCloth(pose: pack.members[0].pose, floor: gate.center.y)
         guard let created = try? pack.members.indices.map({ (index: Int) throws -> GhostVisual in
             var cloth = resting
             cloth.desynchronize(Float(index) * 2.3)
-            return try GhostVisual(cloth: cloth, floor: gate.center.y)
+            return try GhostVisual(cloth: cloth, gate: gate)
         }) else {
             draft.message = "Impossibile creare il fantasma su questo dispositivo."
             publish()
@@ -237,7 +246,10 @@ final class GhostTrial: ObservableObject {
         visuals = created
         gun = Sidearm()
         health = SurvivorHealth()
-        gateVisual?.setMasking(true)
+        memory = FloorMemory()
+        clothSteps = 0
+        meter = FrameMeter()
+        draft.report = ""
         rig.connect(view, weapon: .p9, room: room)
         rig.setVisible(true)
         nextMoan = now + 0.4
@@ -358,6 +370,7 @@ final class GhostTrial: ObservableObject {
             tracking = false
         }
         draft.tracking = tracking
+        if draft.stage == .playing { meter.add(frame: seconds) }
         let steps = clock.advance(seconds: seconds, tracking: tracking)
         guard tracking else { publish(); return }
 
@@ -370,29 +383,44 @@ final class GhostTrial: ObservableObject {
 
     private func advance(steps: Int, camera: simd_float4x4) {
         guard var pack, let world, let floor = gate?.center.y else { return }
+        let started = ContinuousClock.now
         let dt = Float(SimulationClock.step)
         let player = SIMD3<Float>(camera.columns.3.x, camera.columns.3.y, camera.columns.3.z)
         for _ in 0..<steps {
             let events = pack.update(dt, player: player) { point in
-                // Due quote: sopra i tavolini bassi e all'altezza del petto.
-                world.overlaps([point.x, floor + 0.62, point.y], radius: 0.22) ||
-                    world.overlaps([point.x, floor + 1.25, point.y], radius: 0.22)
+                memory.blocked(point, now: now) { place in
+                    // Due quote: sopra i tavolini bassi e all'altezza del petto.
+                    world.overlaps([place.x, floor + 0.62, place.y], radius: 0.22) ||
+                        world.overlaps([place.x, floor + 1.25, place.y], radius: 0.22)
+                }
             }
-            // Chi e' ancora fuori o gia' svanito non costa niente.
-            let moving = (0..<pack.entered).filter { pack.members[$0].phase != .gone }
-            var cloths = moving.map { visuals[$0].cloth }
-            GhostCloth.stepAll(&cloths, dt: dt, poses: moving.map { pack.members[$0].pose }, floor: floor)
-            for (cloth, index) in zip(cloths, moving) { visuals[index].step(dt, ghost: pack.members[index], cloth: cloth) }
             gun.update(dt)
             if draft.stage == .playing { health.update(dt) }
             for (member, event) in events { react(to: event, at: pack.members[member].pose.position + [0, 1.4, 0]) }
         }
+        let moved = ContinuousClock.now
+
+        // La stoffa avanza un passo ogni due: meta' dei fantasmi per fotogramma, a turno.
+        // Chi e' ancora fuori o gia' svanito non costa niente.
+        let before = clothSteps
+        clothSteps += steps
+        let moving = (0..<pack.entered).filter { pack.members[$0].phase != .gone }
+        let due = moving.filter { (clothSteps + $0) / 2 > (before + $0) / 2 }
+        var cloths = due.map { visuals[$0].cloth }
+        GhostCloth.stepAll(&cloths, dt: GhostCloth.tick, poses: due.map { pack.members[$0].pose }, floor: floor)
+        for (cloth, index) in zip(cloths, due) { visuals[index].replaceCloth(cloth) }
+        let draped = ContinuousClock.now
+
         for index in 0..<pack.entered {
-            visuals[index].root.isEnabled = pack.members[index].phase != .gone
-            if visuals[index].root.isEnabled { visuals[index].render(ghost: pack.members[index]) }
+            let gone = pack.members[index].phase == .gone
+            visuals[index].root.isEnabled = !gone
+            if gone { continue }
+            visuals[index].render(ghost: pack.members[index], blend: Float((clothSteps + index) % 2) * 0.5,
+                                  elapsed: dt * Float(steps))
         }
         self.pack = pack
-        gateVisual?.setMasking(pack.entering)
+        meter.add(movement: started.duration(to: moved), cloth: moved.duration(to: draped),
+                  drawing: draped.duration(to: .now))
         if pack.finished && draft.stage == .playing { finish(.won) }
         let present = pack.members.prefix(pack.entered).filter(\.alive)
         #if DEBUG && targetEnvironment(simulator)
@@ -430,8 +458,9 @@ final class GhostTrial: ObservableObject {
         switch event {
         case .emerged:
             // Vale per il primo che entra: dopo coprirebbe il conto dei rimasti.
-            if draft.kills == 0 {
-                draft.message = "Due colpi l’uno. Quando un fantasma alza le braccia, fai un passo indietro."
+            if draft.kills == 0, let level = pack?.level {
+                let shots = ["Un colpo", "Due colpi", "Tre colpi", "Quattro colpi"][min(4, max(1, level.shots)) - 1]
+                draft.message = "\(shots) l’uno\(level.shots > 2 ? ", meno alla testa" : ""). Se alza le braccia, fai un passo indietro."
             }
         case .windup:
             audio.play(.ghostAttack, at: point)
@@ -462,6 +491,7 @@ final class GhostTrial: ObservableObject {
     private func finish(_ stage: GhostTrialState.Stage) {
         draft.stage = stage
         draft.aiming = false
+        draft.report = meter.summary(ghosts: draft.total)
     }
 
     /// Pavimento e quantita' di stanza ricostruita, due volte al secondo.
@@ -512,5 +542,38 @@ final class GhostTrial: ObservableObject {
         // Un grado alla volta: SwiftUI non deve ridisegnare a ogni fotogramma.
         if let bearing = draft.bearing { draft.bearing = (bearing * 57).rounded() / 57 }
         if draft != state { state = draft }
+    }
+}
+
+/// Quanto e' fluida una partita e dove va il tempo: gli scatti si vedono solo sul
+/// telefono, e senza numeri si tirerebbe a indovinare.
+private struct FrameMeter {
+    private var frames = 0
+    private var slow = 0
+    private var total = 0.0
+    private var updates = 0
+    private var movement = 0.0
+    private var cloth = 0.0
+    private var drawing = 0.0
+
+    mutating func add(frame seconds: Double) {
+        frames += 1
+        total += seconds
+        if seconds > 1.0 / 40 { slow += 1 }
+    }
+
+    mutating func add(movement: Duration, cloth: Duration, drawing: Duration) {
+        updates += 1
+        self.movement += movement / .milliseconds(1)
+        self.cloth += cloth / .milliseconds(1)
+        self.drawing += drawing / .milliseconds(1)
+    }
+
+    func summary(ghosts: Int) -> String {
+        guard frames > 0, total > 0, updates > 0 else { return "" }
+        func average(_ value: Double) -> String { String(format: "%.1f", value / Double(updates)) }
+        let rate = Int((Double(frames) / total).rounded())
+        return "Fantasmi \(ghosts) · \(rate) fps · scatti \(slow * 100 / frames)% · "
+            + "ms: movimento \(average(movement)), stoffa \(average(cloth)), disegno \(average(drawing))"
     }
 }

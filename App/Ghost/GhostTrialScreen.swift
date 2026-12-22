@@ -119,6 +119,7 @@ struct GhostTrialScreen: View {
         case .ready:
             HStack {
                 groupPicker
+                levelPicker
                 action("Cambia ingresso", "arrow.uturn.backward", id: "ghost.change", quiet: true) { trial.chooseGate() }
                 action("Falli entrare", "moon.stars.fill", id: "ghost.start") { trial.startGhost() }
             }
@@ -138,10 +139,15 @@ struct GhostTrialScreen: View {
                 fireButton
             }
         case .won, .lost:
-            HStack {
+            VStack(spacing: 10) {
+              Text(state.report).font(.caption.monospacedDigit()).padding(.horizontal, 12).padding(.vertical, 6)
+                .background(.black.opacity(0.6), in: Capsule()).accessibilityIdentifier("ghost.report")
+              HStack {
                 groupPicker
+                levelPicker
                 action("Cambia ingresso", "arrow.uturn.backward", id: "ghost.change", quiet: true) { trial.chooseGate() }
                 action(state.stage == .won ? "Ancora" : "Riprova", "moon.stars.fill", id: "ghost.again") { trial.startGhost() }
+              }
             }
         }
     }
@@ -160,6 +166,20 @@ struct GhostTrialScreen: View {
         }
         .accessibilityLabel("Numero di fantasmi").accessibilityValue("\(trial.groupSize)")
         .accessibilityIdentifier("ghost.count")
+    }
+
+    private var levelPicker: some View {
+        Menu {
+            Picker("Difficoltà", selection: $trial.level) {
+                ForEach(GhostLevel.allCases, id: \.self) { level in Text(level.title).tag(level) }
+            }
+        } label: {
+            Label(trial.level.title, systemImage: "flame.fill").font(.headline).lineLimit(1).fixedSize()
+                .padding(.horizontal, 18).padding(.vertical, 14)
+                .background(.black.opacity(0.6), in: Capsule())
+        }
+        .accessibilityLabel("Difficoltà").accessibilityValue(trial.level.title)
+        .accessibilityIdentifier("ghost.level")
     }
 
     /// Tenendo premuto si mira finche' non si lascia; un tocco breve blocca la mira.

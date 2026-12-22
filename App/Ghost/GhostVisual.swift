@@ -53,6 +53,10 @@ final class GhostVisual {
     private let mouths: [Patch]
     private var holes: [Patch] = []
     private var mouthOpen: Float = 0
+    private var lit = true
+    /// Finche' esce dal varco, tutto cio' che sta oltre la soglia non si disegna.
+    private var threshold: GhostGate?
+    private var shownTriangles: [UInt32]
     private let floor: Float
 
     /// Un lenzuolo gia' a riposo, da copiare per tutto il gruppo: prepararne uno
@@ -62,15 +66,17 @@ final class GhostVisual {
         // Senza ottimizzazioni la griglia piena non reggerebbe il simulatore.
         let side = 25
         #else
-        let side = 41
+        let side = 31
         #endif
         var cloth = GhostCloth(side: side, pose: pose)
         cloth.settle(pose: pose, floor: floor, seconds: 1)
         return cloth
     }
 
-    init(cloth: GhostCloth, floor: Float) throws {
-        self.floor = floor
+    init(cloth: GhostCloth, gate: GhostGate) throws {
+        floor = gate.center.y
+        threshold = gate
+        shownTriangles = cloth.triangles
         self.cloth = cloth
 
         eyePatches = Self.eyes.map {
@@ -132,15 +138,20 @@ final class GhostVisual {
     }
 
     /// La stoffa la muove GhostTrial, per tutti i fantasmi insieme.
-    func step(_ dt: Float, ghost: Ghost, cloth next: GhostCloth) {
-        cloth = next
-        mouthOpen += (max(0.12, ghost.menace) - mouthOpen) * (1 - exp(-10 * dt))
-    }
+    func replaceCloth(_ next: GhostCloth) { cloth = next }
 
-    /// Dopo tutti i passi del fotogramma: la copia sulla GPU si fa una volta sola.
-    func render(ghost: Ghost) {
+    /// Una volta per fotogramma. `blend` dice a che punto si e' fra due passi della stoffa.
+    func render(ghost: Ghost, blend: Float, elapsed: Float) {
+        mouthOpen += (max(0.12, ghost.menace) - mouthOpen) * (1 - exp(-10 * elapsed))
+        cloth.present(blend)
+        if let gate = threshold, ghost.phase != .emerging, ghost.phase != .dying,
+           cloth.positions.allSatisfy({ gate.side(of: $0) >= 0 }) {
+            threshold = nil
+            show(cloth.triangles)
+        }
         upload(menace: ghost.menace)
-        root.components.set(OpacityComponent(opacity: ghost.opacity))
+        // Anche a opacita' piena il componente manda tutto fra le superfici trasparenti, piu' care.
+        if ghost.opacity < 1 { root.components.set(OpacityComponent(opacity: ghost.opacity)) }
     }
 
     func shot(at point: SIMD3<Float>, direction: SIMD3<Float>) {
@@ -152,7 +163,7 @@ final class GhostVisual {
 
     func die() {
         cloth.collapse()
-        for pupil in pupils { pupil.isEnabled = false }
+        lit = false
     }
 
     func remove() { root.removeFromParent() }
@@ -162,12 +173,12 @@ final class GhostVisual {
     var projectedFaces: [(points: [SIMD3<Float>], light: Float)] {
         var result: [(points: [SIMD3<Float>], light: Float)] = []
         let sun = simd_normalize(SIMD3<Float>(0.5, 0.8, 0.6))
-        for index in stride(from: 0, to: cloth.triangles.count, by: 3) {
-            let ids = (0..<3).map { Int(cloth.triangles[index + $0]) }
+        for index in stride(from: 0, to: shownTriangles.count, by: 3) {
+            let ids = (0..<3).map { Int(shownTriangles[index + $0]) }
             let normal = (cloth.normals[ids[0]] + cloth.normals[ids[1]] + cloth.normals[ids[2]]) / 3
-            result.append((ids.map { cloth.positions[$0] }, 0.45 + 0.5 * max(0, simd_dot(normal, sun))))
+            result.append((ids.map { trimmed(cloth.positions[$0]) }, 0.45 + 0.5 * max(0, simd_dot(normal, sun))))
         }
-        for patch in eyePatches + [mouth] {
+        for patch in eyePatches + [mouth] where inside(cloth.surface(patch.anchors[0], offset: 0)) {
             let points = patch.anchors.dropFirst().map { cloth.surface($0, offset: 0.012) }
             result.append((points, 0))
         }
@@ -179,13 +190,43 @@ final class GhostVisual {
         mouths[min(Self.mouthSteps - 1, max(0, Int((mouthOpen * Float(Self.mouthSteps - 1)).rounded())))]
     }
 
+    private func inside(_ point: SIMD3<Float>) -> Bool { threshold.map { $0.side(of: point) >= 0 } ?? true }
+
+    /// I punti oltre la soglia si fermano sul suo piano: il taglio segue la porta.
+    private func trimmed(_ point: SIMD3<Float>) -> SIMD3<Float> {
+        guard let gate = threshold else { return point }
+        return point - gate.normal * min(0, gate.side(of: point))
+    }
+
+    private func show(_ triangles: [UInt32]) {
+        shownTriangles = triangles
+        sheet.isEnabled = !triangles.isEmpty
+        guard !triangles.isEmpty else { return }
+        sheetMesh.withUnsafeMutableIndices { raw in
+            triangles.withUnsafeBytes { raw.copyMemory(from: $0) }
+        }
+    }
+
+    private func trimTriangles() {
+        guard threshold != nil else { return }
+        let front = cloth.positions.map { inside($0) }
+        var kept: [UInt32] = []
+        kept.reserveCapacity(cloth.triangles.count)
+        for index in stride(from: 0, to: cloth.triangles.count, by: 3) {
+            let a = cloth.triangles[index], b = cloth.triangles[index + 1], c = cloth.triangles[index + 2]
+            if front[Int(a)] || front[Int(b)] || front[Int(c)] { kept += [a, b, c] }
+        }
+        show(kept)
+    }
+
     private func upload(menace: Float) {
+        trimTriangles()
         var low = SIMD3<Float>(repeating: .infinity)
         var high = -low
         sheetMesh.withUnsafeMutableBytes(bufferIndex: 0) { raw in
             let vertices = raw.bindMemory(to: Vertex.self)
             for k in cloth.positions.indices {
-                let position = cloth.positions[k]
+                let position = trimmed(cloth.positions[k])
                 low = simd_min(low, position)
                 high = simd_max(high, position)
                 let sheetUV = cloth.rest[k] / (2 * GhostCloth.sheetExtent)
@@ -195,7 +236,7 @@ final class GhostVisual {
             }
         }
         let bounds = BoundingBox(min: low - 0.02, max: high + 0.02)
-        Self.setPart(sheetMesh, count: cloth.triangles.count, bounds: bounds)
+        if !shownTriangles.isEmpty { Self.setPart(sheetMesh, count: shownTriangles.count, bounds: bounds) }
 
         var patches = eyePatches
         patches.append(mouth)
@@ -204,8 +245,11 @@ final class GhostVisual {
         marksMesh.withUnsafeMutableBytes(bufferIndex: 0) { raw in
             let vertices = raw.bindMemory(to: Vertex.self)
             for (index, patch) in patches.enumerated() {
+                let center = trimmed(cloth.surface(patch.anchors[0], offset: 0))
+                let visible = inside(cloth.surface(patch.anchors[0], offset: 0))
                 for (corner, anchor) in patch.anchors.enumerated() {
-                    vertices[index * stride + corner] = Vertex(position: cloth.surface(anchor, offset: patch.offset),
+                    let point = visible ? trimmed(cloth.surface(anchor, offset: patch.offset)) : center
+                    vertices[index * stride + corner] = Vertex(position: point,
                                                                normal: [0, 0, 1], uv: .zero)
                 }
             }
@@ -215,9 +259,14 @@ final class GhostVisual {
         for (pupil, patch) in zip(pupils, eyePatches) {
             pupil.position = cloth.surface(patch.anchors[0], offset: 0.007)
             pupil.scale = SIMD3(repeating: 0.35 + 0.85 * menace)
+            pupil.isEnabled = lit && inside(pupil.position)
         }
         let middle = (low + high) / 2
         shadow.position = [middle.x, floor + 0.012, middle.z]
+        // L'ombra cresce con quanto e' gia' entrato, o lo annuncerebbe prima della porta.
+        let entered = threshold.map { min(1, max(0.001, $0.side(of: middle) / 0.5)) } ?? 1
+        shadow.scale = [entered, 1, entered]
+        shadow.isEnabled = entered > 0.01
     }
 
     private static func setPart(_ mesh: LowLevelMesh, count: Int, bounds: BoundingBox) {

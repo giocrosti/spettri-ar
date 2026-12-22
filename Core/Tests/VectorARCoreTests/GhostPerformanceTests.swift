@@ -15,7 +15,7 @@ final class GhostPerformanceTests: XCTestCase {
             var cloths = [GhostCloth](repeating: resting, count: count)
             let poses = [GhostPose](repeating: pose, count: count)
             let start = ContinuousClock.now
-            for _ in 0..<120 { GhostCloth.stepAll(&cloths, dt: 1.0 / 60, poses: poses, floor: 0) }
+            for _ in 0..<120 { GhostCloth.stepAll(&cloths, dt: GhostCloth.tick, poses: poses, floor: 0) }
             let elapsed = start.duration(to: .now)
             let milliseconds = Double(elapsed.components.attoseconds) / 1e15 + Double(elapsed.components.seconds) * 1000
             print("STOFFA \(count) fantasmi: \(milliseconds / 120) ms per passo, \(ProcessInfo.processInfo.activeProcessorCount) core")

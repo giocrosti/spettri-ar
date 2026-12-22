@@ -50,7 +50,7 @@ final class VectorARUITests: XCTestCase {
         capture("Ingresso")
         start.tap()
         let message = app.staticTexts["ghost.message"]
-        let inside = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS 'Due colpi'"), object: message)
+        let inside = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS 'colpi l'"), object: message)
         XCTAssertEqual(XCTWaiter.wait(for: [inside], timeout: 60), .completed)
         capture("Fantasma")
         let fire = app.descendants(matching: .any)["ghost.fire"]
@@ -80,25 +80,29 @@ final class VectorARUITests: XCTestCase {
         let start = app.buttons["ghost.start"]
         XCTAssertTrue(start.waitForExistence(timeout: 10))
         start.tap()
+        for step in 1...4 { capture("Entrata \(step)"); usleep(700_000) }
         let aim = app.descendants(matching: .any)["ghost.aim"]
         XCTAssertTrue(aim.waitForExistence(timeout: 10))
         aim.tap()
         let aiming = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == 'attiva'"), object: aim)
         XCTAssertEqual(XCTWaiter.wait(for: [aiming], timeout: 5), .completed)
-        let inside = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS 'Due colpi'"),
+        let inside = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS 'colpi l'"),
                                                object: app.staticTexts["ghost.message"])
         XCTAssertEqual(XCTWaiter.wait(for: [inside], timeout: 90), .completed)
-        sleep(5)
+        capture("Primo in mira")
+        sleep(6)
         capture("Gruppo in mira")
         let fire = app.descendants(matching: .any)["ghost.fire"]
         let kills = app.descendants(matching: .any)["ghost.kills"]
-        for _ in 0..<40 where kills.value as? String != "3" {
+        for _ in 0..<60 where kills.value as? String != "3" {
             guard fire.exists else { break }
             fire.press(forDuration: 0.1)
         }
         XCTAssertEqual(kills.value as? String, "3")
         capture("Gruppo eliminato")
         XCTAssertTrue(app.buttons["ghost.again"].waitForExistence(timeout: 60))
+        XCTAssertTrue(app.staticTexts["ghost.report"].label.contains("fps"))
+        capture("Rapporto")
     }
 
     @MainActor
