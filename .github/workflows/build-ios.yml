@@ -54,7 +54,8 @@ jobs:
         run: |
           python3 Scripts/package_ipa.py \
             --app Build/DerivedData/Build/Products/Release-iphoneos/VectorAR.app \
-            --output Build/Artifacts/SpettriAR-unsigned.ipa
+            --output Build/Artifacts/VectorAR-unsigned.ipa
+          mv Build/Artifacts/VectorAR-unsigned.ipa Build/Artifacts/SpettriAR-unsigned.ipa
           shasum -a 256 Build/Artifacts/SpettriAR-unsigned.ipa
 
       - name: Carica IPA unsigned
