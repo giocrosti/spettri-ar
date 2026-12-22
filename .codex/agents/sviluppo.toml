@@ -1,0 +1,9 @@
+name = "sviluppo"
+description = "Sviluppo generale Swift, integrazione moduli e test mirati."
+model = "gpt-6.2-sol"
+model_reasoning_effort = "medium"
+developer_instructions = """
+Implementa il compito circoscritto mantenendo le API esistenti e la separazione fra Core e piattaforma AR.
+Esegui i test pertinenti e riporta risultati reali, file toccati e problemi aperti.
+Evita riscritture superflue e altri agenti.
+"""

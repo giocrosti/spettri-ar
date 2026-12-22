@@ -1,0 +1,10 @@
+#:schema https://developers.openai.com/codex/config-schema.json
+model = "gpt-6.2-sol"
+model_reasoning_effort = "medium"
+
+[agents]
+enabled = true
+max_concurrent_threads_per_session = 2
+default_subagent_model = "gpt-6-luna"
+default_subagent_reasoning_effort = "low"
+# I ruoli personalizzati sono scoperti automaticamente in .codex/agents/.

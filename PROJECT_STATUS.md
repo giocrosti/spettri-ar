@@ -1,0 +1,20 @@
+# SPETTRI AR 0.1.0 · Prova del fantasma
+
+Copia separata di VECTOR AR (da `f7de77c`), senza remote. Bundle `it.spettriar.game`: si installa accanto all'originale. Target e scheme si chiamano ancora `VectorAR`.
+
+## Cosa contiene la prova
+
+Scansione, scelta di porta o finestra mirando i due stipiti, un fantasma che entra, raggiunge il giocatore, colpisce con una manata e muore con due colpi di P9. Stanza virtuale per provarlo senza LiDAR.
+
+- `Core/.../GhostCloth.swift`: stoffa simulata. `Ghost.swift`: varco, comportamento, percorso, pistola, vita.
+- `App/Ghost`: resa, ingresso, partita, schermate.
+
+## Verifiche
+
+- Eseguite: 12 test Python, controllo di sintassi Swift, forma della stoffa nell'anteprima 3D sul PC (`Docs/anteprima-fantasma.png`).
+- **Non eseguite**: compilazione, test Core (`GhostTests`, `GhostClothTests`) e UI. Richiedono macOS.
+- Da provare su iPhone: resa di stoffa e texture, uscita da porta chiusa, vano aperto e vetro, fluidita', audio, distanza della manata.
+
+## Fuori dalla prova
+
+Ondate, soldi, casse, altre armi, piu' fantasmi insieme. Il codice dei droni e' ancora presente ma non raggiungibile dal menu.

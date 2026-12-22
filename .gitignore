@@ -1,0 +1,13 @@
+.DS_Store
+.build/
+.swiftpm/
+Build/
+DerivedData/
+VectorAR.xcodeproj/
+xcuserdata/
+*.xcuserstate
+*.ipa
+*.mobileprovision
+*.p12
+*.p8
+__pycache__/

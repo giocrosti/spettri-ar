@@ -1,0 +1,84 @@
+name: Compila Spettri AR unsigned
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_ui_tests:
+        description: Prova il fantasma sull'iPhone simulato
+        type: boolean
+        default: false
+      publish_artifacts:
+        description: Pubblica IPA, schermate e log
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: spettriar-ios-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        fase: ${{ fromJSON(inputs.run_ui_tests && '["core","ui","ipa"]' || '["core","ipa"]') }}
+    name: ${{ matrix.fase }}
+    runs-on: macos-15
+    timeout-minutes: 40
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
+      HOMEBREW_NO_AUTO_UPDATE: '1'
+      RUN_SIMULATOR_TESTS: ${{ inputs.run_ui_tests }}
+      FASE: ${{ matrix.fase }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Prepara XcodeGen
+        run: |
+          test -d "$DEVELOPER_DIR"
+          command -v xcodegen >/dev/null || brew install xcodegen
+
+      - name: Esegui la fase
+        run: bash Scripts/build_unsigned.sh
+
+      - name: Crea IPA unsigned
+        if: matrix.fase == 'ipa' && inputs.publish_artifacts
+        run: |
+          python3 Scripts/package_ipa.py \
+            --app Build/DerivedData/Build/Products/Release-iphoneos/VectorAR.app \
+            --output Build/Artifacts/SpettriAR-unsigned.ipa
+          shasum -a 256 Build/Artifacts/SpettriAR-unsigned.ipa
+
+      - name: Carica IPA unsigned
+        if: matrix.fase == 'ipa' && inputs.publish_artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: SpettriAR-unsigned
+          path: Build/Artifacts/SpettriAR-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
+
+      - name: Carica schermate
+        if: always() && matrix.fase == 'ui' && inputs.publish_artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: SpettriAR-schermate
+          path: Build/Logs/*/Screenshots/
+          if-no-files-found: warn
+          retention-days: 7
+
+      - name: Carica log
+        if: always() && inputs.publish_artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: SpettriAR-log-${{ matrix.fase }}
+          path: Build/Logs/*/*.log
+          if-no-files-found: warn
+          retention-days: 7
