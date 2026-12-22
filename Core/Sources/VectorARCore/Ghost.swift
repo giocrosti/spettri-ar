@@ -68,6 +68,7 @@ public struct Ghost: Sendable {
     public private(set) var health: Float
     public private(set) var pose: GhostPose
     private let floor: Float
+    private let side: Float
     private var ground: SIMD2<Float>
     private var velocity = SIMD2<Float>.zero
     private var hands = SIMD3<Float>(0.30, 0.95, 0.20)
@@ -78,12 +79,14 @@ public struct Ghost: Sendable {
     private var withoutRoute: Float = 0
 
     public static let emergeDepth: Float = 0.65
-    static let waitingGap: Float = 0.6
+    public static let waitingGap: Float = 0.6
     private static let elbowRoom: Float = 1
 
-    /// `offset` sfasa ondeggiamento e ricerca del percorso fra compagni di gruppo.
-    public init(gate: GhostGate, tuning: GhostTuning = GhostTuning(), offset: Float = 0) {
+    /// `offset` sfasa ondeggiamento e ricerca del percorso fra compagni di gruppo;
+    /// `side` dice da che parte allargarsi quando un compagno e' vicino.
+    public init(gate: GhostGate, tuning: GhostTuning = GhostTuning(), offset: Float = 0, side: Float = 0) {
         self.gate = gate
+        self.side = side
         age = offset
         self.tuning = tuning
         floor = gate.center.y
@@ -132,9 +135,13 @@ public struct Ghost: Sendable {
             ground = [point.x, point.z]
             if t >= 1 { enter(.hunting); events.append(.emerged) }
         case .hunting:
-            let apart = separation(from: others) * (mayAttack ? 0.35 : 1)
-            if !mayAttack && distance <= tuning.attackDistance + Self.waitingGap {
-                drift(dt, wanted: apart, blocked: blocked)
+            let toward = distance > 0.001 ? toPlayer / distance : .zero
+            let apart = separation(from: others, toward: toward) * (mayAttack ? 0.35 : 1)
+            let ring = tuning.attackDistance + Self.waitingGap
+            if !mayAttack && distance <= ring {
+                // Chi ha gia' colpito arretra e lascia il posto, o toccherebbe sempre a lui.
+                let retreat = distance < ring - 0.2 ? toward * (-0.6 * tuning.speed) : .zero
+                drift(dt, wanted: apart + retreat, blocked: blocked)
             } else if distance <= tuning.attackDistance {
                 velocity = .zero
                 enter(.windingUp)
@@ -191,14 +198,19 @@ public struct Ghost: Sendable {
         phaseTime = 0
     }
 
-    private func separation(from others: [SIMD2<Float>]) -> SIMD2<Float> {
+    private func separation(from others: [SIMD2<Float>], toward: SIMD2<Float>) -> SIMD2<Float> {
         var push = SIMD2<Float>.zero
+        var crowd: Float = 0
         for other in others {
             let away = ground - other
             let distance = simd_length(away)
             guard distance < Self.elbowRoom, distance > 0.001 else { continue }
-            push += away / distance * (1 - distance / Self.elbowRoom)
+            let closeness = 1 - distance / Self.elbowRoom
+            push += away / distance * closeness
+            crowd += closeness
         }
+        // Usciti in fila dallo stesso varco, la sola repulsione non li allargherebbe mai.
+        push += SIMD2<Float>(-toward.y, toward.x) * (side * crowd)
         let length = simd_length(push)
         return length > 1 ? push / length * tuning.speed : push * tuning.speed
     }

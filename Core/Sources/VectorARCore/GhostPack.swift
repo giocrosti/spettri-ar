@@ -14,15 +14,20 @@ public struct GhostPack: Sendable {
     public private(set) var entered = 1
     private var sinceEntry: Float = 0
     private var rest: Float = 0
+    private var turns = 0
+    /// Quando ha colpito l'ultima volta ciascuno, contando i turni.
+    private var lastTurn: [Int]
 
     public init(gate: GhostGate, count: Int, tuning: GhostTuning = GhostTuning()) {
         let total = min(Self.sizes.upperBound, max(Self.sizes.lowerBound, count))
         // Andature diverse, o avanzerebbero in fila come soldatini.
         let pace: [Float] = [1, 0.88, 1.12, 0.94, 1.06]
+        let sides: [Float] = [1, -1, 0.5, -0.5, 0.8]
+        lastTurn = [Int](repeating: 0, count: total)
         members = (0..<total).map { index in
             var own = tuning
             own.speed *= pace[index % pace.count]
-            return Ghost(gate: gate, tuning: own, offset: Float(index) * 1.7)
+            return Ghost(gate: gate, tuning: own, offset: Float(index) * 1.7, side: sides[index % sides.count])
         }
     }
 
@@ -46,7 +51,10 @@ public struct GhostPack: Sendable {
             let others = (0..<entered).filter { $0 != index && members[$0].alive }.map { places[$0] }
             for event in members[index].update(dt, player: player, mayAttack: turn == index, others: others, blocked: blocked) {
                 switch event {
-                case .slap, .missed: rest = Self.breather
+                case .slap, .missed:
+                    rest = Self.breather
+                    turns += 1
+                    lastTurn[index] = turns
                 default: break
                 }
                 events.append((index, event))
@@ -55,14 +63,18 @@ public struct GhostPack: Sendable {
         return events
     }
 
-    /// Il piu' vicino fra quelli liberi, e mai mentre un altro sta colpendo.
+    /// Fra quelli a tiro tocca a chi aspetta da piu' tempo, e mai mentre un altro
+    /// sta colpendo. Se nessuno e' arrivato, avanza il piu' vicino.
     private func nextAttacker(player: SIMD3<Float>) -> Int? {
         guard rest == 0, !members.contains(where: \.attacking) else { return nil }
         func distance(_ index: Int) -> Float {
             let place = members[index].pose.position
             return simd_distance(SIMD2<Float>(place.x, place.z), SIMD2<Float>(player.x, player.z))
         }
-        return (0..<entered).filter { members[$0].phase == .hunting }.min { distance($0) < distance($1) }
+        let free = (0..<entered).filter { members[$0].phase == .hunting }
+        let ready = free.filter { distance($0) <= members[$0].tuning.attackDistance + Ghost.waitingGap + 0.15 }
+        if ready.isEmpty { return free.min { distance($0) < distance($1) } }
+        return ready.min { (lastTurn[$0], distance($0)) < (lastTurn[$1], distance($1)) }
     }
 
     public mutating func hit(_ member: Int, damage: Float, head: Bool) -> Bool {

@@ -151,7 +151,7 @@ final class GhostTests: XCTestCase {
                 slappers.insert(member)
             }
         }
-        XCTAssertGreaterThanOrEqual(slappers.count, 2)
+        XCTAssertEqual(slappers.count, 3)
     }
 
     func testPackTakesTwoShotsEachAndEnds() throws {
