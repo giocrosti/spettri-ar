@@ -213,15 +213,17 @@ def gl40(index, rng, pitch):
     """Solo il tonfo del tubo: senza schiocco, l'esplosione e' un altro segnale."""
     count = int(0.48 * RATE)
     t = np.arange(count) / RATE
-    tube = np.sin(2 * np.pi * 172 * pitch * t) * np.exp(-t / 0.060) * np.minimum(1, t / 0.003)
+    # L'altoparlante del telefono sotto i 300 Hz rende poco: il tubo suona anche sulle armoniche.
+    tube = sum(k * np.sin(2 * np.pi * 172 * n * pitch * t) * np.exp(-t / d) for n, k, d in ((1, 0.6, 0.060), (3, 1.0, 0.050), (5, 0.6, 0.030)))
+    tube *= np.minimum(1, t / 0.002)
     shot = stack(count, [
         (band(recording("m45", index, 0.42 * pitch), 60, 900), 0, 0.8),
-        (boom(count, 68 * pitch, 1.3, 0.075), 0, 1.0),
-        (np.repeat(tube[:, None], 2, axis=1), 0.006, 0.55),
-        (noise(count, rng, 120, 700, 0.045), 0, 0.35),
+        (boom(count, 68 * pitch, 1.3, 0.075), 0, 0.55),
+        (np.repeat(tube[:, None], 2, axis=1), 0.004, 0.75),
+        (noise(count, rng, 350, 1800, 0.040), 0, 0.90),
     ])
-    shot = band(with_room(shot, 0.30, 0.22, rng), 0, 2200)
-    return finish(shot, 0.90, 1.5, 0.08)
+    shot = band(with_room(shot, 0.30, 0.22, rng), 0, 3200)
+    return finish(shot, 0.92, 1.8, 0.08)
 
 
 def tz9(index, rng, pitch):

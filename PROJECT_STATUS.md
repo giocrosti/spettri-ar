@@ -1,12 +1,13 @@
-# SPETTRI AR 0.8.0
+# SPETTRI AR 0.9.0
 
 Copia separata di VECTOR AR (da `f7de77c`), repository `giocrosti/spettri-ar`. Bundle `it.spettriar.game`: si installa accanto all'originale. Target e scheme si chiamano ancora `VectorAR`.
 
 ## Cosa contiene
 
-Scansione di una stanza o della casa intera, che si puo' salvare e riconoscere la volta dopo, fino a 8 ingressi (porte e finestre) e 5 casse, ondate crescenti a tre livelli, urlatori che colpiscono da lontano, soldi, 7 armi da comprare oltre alla P9, 5 miglioramenti per arma, zaino, conferma degli acquisti, pausa, mani sull'arma con ricarica animata, stanza virtuale per provare senza LiDAR.
+Scansione di una stanza o della casa intera, che si puo' salvare e riconoscere la volta dopo, fino a 8 ingressi (porte e finestre) e 5 casse, ondate crescenti a tre livelli, urlatori che colpiscono da lontano, fantasma rosso che lancia fantasmini, mappina, soldi, 13 armi da comprare oltre alla P9, fino a 5 miglioramenti per arma, zaino con due armi comprate (alla terza si sceglie quale lasciare, rimborso 30%), conferma degli acquisti, pausa, mani sull'arma con ricarica animata, stanza virtuale per provare senza LiDAR.
 
 - `Core/.../GhostMatch.swift`: partita, soldi, vita, urli. `GhostHorde.swift`: livelli, ondate, posti, turni. `Ghost.swift`: varco, comportamento, percorso. `ScreamWave.swift`: onda sonora. `Arsenal.swift`: armi, scorte, listino. `GhostCloth.swift`: stoffa, stretta del 20% (`slimness`).
+- Fantasma rosso (`GhostKind.crimson`): da ondata 8, 6, 4 secondo il livello, vita tripla, un lancio di 2 fantasmini ogni 8 s a circa 1 m dal giocatore, massimo 4 vivi. `Grenade.swift`, `GhostMatch.volley/arc/launch`: pallini, scarica a catena, granate. `MapSketch.swift` e `MiniMap.swift`: mappina.
 - `Core/.../WeaponUpgrade.swift`: miglioramenti e scheda dell'arma. `ReloadMotion.swift`: tempi della ricarica.
 - `App/Rendering/HandModel.swift`, `WeaponRig.swift`: mani e arma in prima persona. `App/Ghost/ArmoryView.swift`: zaino e cassa.
 - `Core/.../HouseMesh.swift`, `FloorPlan.swift`, `HouseRoutes.swift`: mesh della casa a tessere, pianta, strade verso il giocatore. `App/House`: salvataggio e occlusione. I fantasmi lontani e non visti seguono la strada piu' breve; in vista valgono le regole complete.
@@ -25,7 +26,10 @@ Scansione di una stanza o della casa intera, che si puo' salvare e riconoscere l
 - 0.7.0: superati in CI compilazione iPhone, test Core e 4 test UI (run 51316239152); schermate di cassa, zaino, pausa e ricarica guardate. Dopo quella run sono cambiati solo testi dei miglioramenti: l'esito della build finale e' nella pagina Actions.
 - 0.7.0 provata dall'utente: arma e mani vanno bene; 29 fps, scatti 99%, calcolo 3,8 ms, calore 2/3. Causa: a telefono caldo sceglievamo noi la camera a 30 fps. Perde all'ondata 8 a Difficile.
 - 0.8.0, commit `0774ff5`, lo stesso dell'IPA: superati in CI compilazione iPhone, 200 test Core (uno saltato) e test UI (run 51383059155 e 51383081718); schermate di cassa, zaino, ricarica e cambio arma guardate.
-- Da provare la 0.8.0 su iPhone: scansione della casa, salvataggio e riconoscimento, fantasmi fra le stanze, 60 fps e calore, armi nuove in mano e in mira.
+- 0.8.0 provata dall'utente: casa riconosciuta, armi bene; 34 fps, scatti 73% (31% dopo uno sparo), calcolo 1,8 ms, nitidezza 80%, calore 2/3; perde all'ondata 13 a Difficile con 21.000 euro non spesi (prezzi rialzati nella 0.9.0).
+- 0.9.0, obiettivo 40 fps stabili: tolti granulosita', HDR, ombre di contatto e occlusione delle persone; meno aggiornamenti delle maglie e dell'interfaccia. Il riepilogo di fine partita misura anche il filo principale ("principale"): dice se il limite e' il processore o la scheda grafica. L'effetto si misura solo su iPhone.
+- 0.9.0: ESITO
+- Da provare la 0.9.0 su iPhone: fluidita' e calore, rosso e fantasmini, mappina sulla casa vera, armi nuove (suoni mai ascoltati da una persona, ottica, minigun).
 - I Mac arm64 di GitHub sono spesso occupati: `runner=macos-15-intel` va bene per core e IPA, ma la prova UI li' supera i 40 minuti.
 
 Il codice dei droni e' ancora presente ma non raggiungibile dal menu.

@@ -116,7 +116,8 @@ SPEC = {
                  scale=.00026, skip=["Scope"], rule=gl40, grip=(-17, -12, -42), at=(0, -.074, .070)),
     "tz9": dict(file="tesla_rifle", forward="-x", scale=.085, skip=[], rule=tz9, grip=(2, -278, 120), at=(0, -.074, .070)),
     "mg5": dict(file="lmg", forward="-y", scale=1, skip=[], rule=mg5, grip=(0, -40, -18), at=(0, -.074, .070)),
-    "vx6": dict(file="m134_handheld_minigun", forward="-y", scale=.001, skip=[], rule=vx6, grip=(3, -326, 171), at=(0, -.074, .070)),
+    # La maniglia ad arco davanti starebbe in mezzo alla vista: la mano prende il cerchio di lato.
+    "vx6": dict(file="m134_handheld_minigun", forward="-y", scale=.001, skip=["rama_grip"], rule=vx6, grip=(3, -326, 171), at=(0, -.074, .070)),
     "sr8": dict(file="sci-fi_sniper_rifle", forward="-x", scale=.00105, skip=[], rule=sr8, grip=(108.5, -281, -55), at=(0, -.074, .070)),
 }
 

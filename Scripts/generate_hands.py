@@ -91,8 +91,8 @@ PLACES = {
     "gl40": {"right": grip(0, -0.074, 0.042), "support": rest(0, -0.020, -0.165), "magazine": flank(-0.012, 0.048, -0.020)},
     "tz9": {"right": grip(0, -0.086, 0.074), "support": rest(0, -0.128, -0.270), "magazine": flank(-0.030, -0.048, -0.130)},
     "mg5": {"right": grip(0, -0.074, 0.034), "support": rest(0, -0.048, -0.250), "magazine": pull(-0.010, -0.130, -0.100)},
-    # La maniglia davanti si impugna da dietro, col braccio che torna in basso verso chi spara.
-    "vx6": {"right": grip(0, -0.074, 0.070), "support": ((0, -0.50, -0.85), (1, 0, 0), (-0.004, -0.018, -0.262), FIST),
+    # La sinistra prende il cerchio davanti dal fianco: da sopra coprirebbe le canne.
+    "vx6": {"right": grip(0, -0.074, 0.070), "support": ((1, 0, 0), (0, 0.95, -0.30), (-0.104, -0.135, -0.258), FIST),
             "magazine": pull(-0.020, -0.300, -0.110)},
     "sr8": {"right": grip(0, -0.074, 0.063), "support": rest(0, -0.098, -0.270), "magazine": flank(-0.016, -0.004, -0.086)},
 }
