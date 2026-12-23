@@ -102,6 +102,11 @@ final class VectorARUITests: XCTestCase {
             XCTAssertEqual(XCTWaiter.wait(for: [mounted], timeout: 5), .completed)
         }
         capture("Cassa coi pezzi")
+        // La schermata deve stare tutta fra i bordi, anche con le armi da confrontare.
+        app.buttons["armory.ak762"].tap()
+        XCTAssertTrue(app.frame.contains(app.buttons["armory.close"].frame))
+        XCTAssertTrue(app.frame.contains(app.buttons["part.stock"].frame))
+        capture("Confronto")
         app.buttons["armory.close"].tap()
         XCTAssertTrue(app.buttons["ghost.switch"].waitForExistence(timeout: 10))
         sleep(1)

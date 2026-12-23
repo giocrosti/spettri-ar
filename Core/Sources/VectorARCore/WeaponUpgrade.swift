@@ -28,7 +28,7 @@ public enum WeaponUpgrade: String, CaseIterable, Codable, Sendable {
         switch self {
         case .quickMagazine: "Ricarica più veloce del 35%"
         case .extendedMagazine: "40% di colpi in più nel caricatore"
-        case .sight: "30% di danni in più alla testa, raffiche più precise mirando"
+        case .sight: "+30% di danni alla testa, raffiche più precise mirando"
         case .rounds: "30% di danni in più"
         case .stock: "Tiro dal fianco più preciso del 40%"
         }

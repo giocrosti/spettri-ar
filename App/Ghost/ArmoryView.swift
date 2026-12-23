@@ -36,6 +36,11 @@ private enum ArtShelf {
     }
 }
 
+/// Quello semplice di sistema scolorisce i pulsanti spenti, e un pezzo gia' montato sembrerebbe mancante.
+private struct SteadyButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View { configuration.label.opacity(configuration.isPressed ? 0.7 : 1) }
+}
+
 /// Zaino e cassa: a sinistra le armi, a destra quella scelta con caratteristiche e pezzi.
 /// La stessa vista per entrambi, perche' le stesse informazioni stiano sempre nello stesso posto.
 struct ArmoryView: View {
@@ -60,7 +65,7 @@ struct ArmoryView: View {
                     list.frame(width: 232)
                     detail
                 }
-            }.padding(.horizontal, 14).padding(.vertical, 10)
+            }.padding(.horizontal, 14).padding(.top, 10).padding(.bottom, 4)
         }
     }
 
@@ -73,7 +78,7 @@ struct ArmoryView: View {
                 .font(.headline.monospacedDigit()).foregroundStyle(.yellow)
             Button { trial.closePanel() } label: {
                 Text("Torna al gioco").font(.subheadline.weight(.bold)).foregroundStyle(.black)
-                    .padding(.horizontal, 16).padding(.vertical, 9).background(ice, in: Capsule())
+                    .padding(.horizontal, 16).padding(.vertical, 7).background(ice, in: Capsule())
             }.accessibilityIdentifier("armory.close")
         }
     }
@@ -85,7 +90,7 @@ struct ArmoryView: View {
             VStack(spacing: 6) {
                 ForEach(kinds, id: \.self) { item in
                     Button { chosen = item } label: { cell(item) }
-                        .buttonStyle(.plain).accessibilityIdentifier("armory.\(item.rawValue)")
+                        .buttonStyle(SteadyButtonStyle()).accessibilityIdentifier("armory.\(item.rawValue)")
                         .accessibilityLabel(item.label)
                 }
                 if !shop {
@@ -150,26 +155,26 @@ struct ArmoryView: View {
     private var traits: some View {
         let sheet = WeaponTrait.sheet(kind, upgrades: mounted)
         let hand = WeaponTrait.sheet(state.weapon, upgrades: state.upgrades[state.weapon] ?? [])
-        return VStack(spacing: 5) {
+        // Una riga sola per voce: in orizzontale l'altezza e' poca e il resto deve starci senza scorrere.
+        return VStack(spacing: 4) {
             ForEach(Array(zip(sheet, hand)), id: \.0.id) { trait, mine in
-                VStack(spacing: 2) {
-                    HStack {
-                        Text(trait.name).foregroundStyle(.white.opacity(0.75))
-                        Spacer()
-                        Text(trait.value).fontWeight(.bold).monospacedDigit()
-                    }.font(.caption)
+                HStack(spacing: 6) {
+                    Text(trait.name).foregroundStyle(.white.opacity(0.75)).frame(width: 66, alignment: .leading)
                     GeometryReader { box in
                         ZStack(alignment: .leading) {
                             Capsule().fill(.white.opacity(0.15))
                             Capsule().fill(shop && kind != state.weapon && trait.level > mine.level + 0.005 ? Color.green : ice)
                                 .frame(width: box.size.width * CGFloat(trait.level))
                             if shop && kind != state.weapon {
-                                Rectangle().fill(.white).frame(width: 2, height: 9)
+                                Rectangle().fill(.white).frame(width: 2, height: 10)
                                     .offset(x: box.size.width * CGFloat(mine.level) - 1)
                             }
                         }
                     }.frame(height: 5)
-                }.accessibilityElement(children: .combine)
+                    Text(trait.value).fontWeight(.bold).monospacedDigit().frame(width: 58, alignment: .trailing)
+                }
+                .font(.caption).lineLimit(1).minimumScaleFactor(0.8).frame(height: 16)
+                .accessibilityElement(children: .combine)
             }
             if shop && kind != state.weapon {
                 Text("La tacca bianca è l’arma che hai in mano").font(.caption2).foregroundStyle(.white.opacity(0.6))
@@ -211,7 +216,7 @@ struct ArmoryView: View {
                 .padding(.horizontal, 8).frame(maxWidth: .infinity, minHeight: 38)
                 .foregroundStyle(enabled ? Color.black : Color.white.opacity(0.55))
                 .background(enabled ? Color.yellow : Color.white.opacity(0.12), in: RoundedRectangle(cornerRadius: 9))
-        }.buttonStyle(.plain).disabled(!enabled).accessibilityIdentifier(id)
+        }.buttonStyle(SteadyButtonStyle()).disabled(!enabled).accessibilityIdentifier(id)
     }
 
     // MARK: - Pezzi
@@ -219,7 +224,7 @@ struct ArmoryView: View {
     private var parts: some View {
         HStack(spacing: 6) {
             ForEach(WeaponUpgrade.available(kind), id: \.self) { upgrade in part(upgrade) }
-        }.frame(height: 104)
+        }.frame(height: 96)
     }
 
     private func part(_ upgrade: WeaponUpgrade) -> some View {
@@ -228,16 +233,16 @@ struct ArmoryView: View {
         let enabled = shop && owned && !has && state.money >= price
         return Button { trial.upgrade(kind, with: upgrade) } label: {
             VStack(spacing: 2) {
-                HStack(spacing: 4) {
+                Text(upgrade.title(kind)).font(.caption2.weight(.bold)).lineLimit(1).minimumScaleFactor(0.6)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                HStack(alignment: .top, spacing: 4) {
+                    Text(upgrade.effect).font(.system(size: 10)).foregroundStyle(.white.opacity(0.8))
+                        .lineLimit(5).minimumScaleFactor(0.8).multilineTextAlignment(.leading)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                     if let image = ArtShelf.image("part_\(upgrade.rawValue)") {
-                        Image(uiImage: image).resizable().scaledToFit().frame(width: 30, height: 30)
+                        Image(uiImage: image).resizable().scaledToFit().frame(width: 34, height: 40)
                     }
-                    Text(upgrade.title(kind)).font(.caption2.weight(.bold)).lineLimit(2).minimumScaleFactor(0.75)
-                        .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                Text(upgrade.effect).font(.system(size: 10)).foregroundStyle(.white.opacity(0.75))
-                    .lineLimit(3).minimumScaleFactor(0.8).multilineTextAlignment(.leading)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 Text(has ? "Montato" : !shop ? "Non montato" : owned ? "\(price) €" : "\(price) € · serve l’arma")
                     .font(.caption.weight(.bold).monospacedDigit())
                     .lineLimit(1).minimumScaleFactor(0.6)
@@ -249,7 +254,7 @@ struct ArmoryView: View {
             .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(has ? ice.opacity(0.7) : .clear, lineWidth: 1.5))
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain).disabled(!enabled)
+        .buttonStyle(SteadyButtonStyle()).disabled(!enabled)
         .accessibilityIdentifier("part.\(upgrade.rawValue)").accessibilityValue(has ? "montato" : "")
     }
 
