@@ -1,4 +1,4 @@
-# SPETTRI AR 0.4.0
+# SPETTRI AR 0.5.0
 
 Copia separata di VECTOR AR (da `f7de77c`), repository `giocrosti/spettri-ar`. Bundle `it.spettriar.game`: si installa accanto all'originale. Target e scheme si chiamano ancora `VectorAR`.
 
@@ -11,10 +11,11 @@ Scansione, fino a 4 ingressi (porte e finestre) e 3 casse, ondate crescenti a tr
 
 ## Verifiche
 
-- Superate in CI sul commit `d11f587`, lo stesso dell'IPA 0.4.0: compilazione iPhone, 176 test Core (uno saltato: misura solo con ottimizzazioni), 4 test UI sul simulatore (run 51210050111 e 51210070108).
+- 0.5.0: in verifica.
 - Difficolta' calibrata con partite simulate, non con giocatori veri: un giocatore forte arriva circa all'ondata 9 a Normale, 6 a Difficile, 3 a Incubo.
 - 0.3.0 provata dall'utente su iPhone: nessun fantasma visibile prima della porta; 47-59 fps, scatti 1-21%, nostro calcolo 2-4 ms. Con 5 fantasmi vicini 59 fps: il sospetto e' lo sparo, non i fantasmi.
-- Da provare la 0.4.0 su iPhone: fluidita' (la riga finale dice quanti scatti seguono uno sparo), onde degli urlatori, posa delle casse, difficolta'. Gli anelli dell'urlo non compaiono in nessuna schermata della CI.
+- 0.4.0 provata dall'utente: perde all'ondata 7 a Normale e 6 a Difficile, prezzi giusti, onda troppo larga, fantasmi fermi dietro un muro. 42 fps, scatti 35%, solo il 28% di questi dopo uno sparo, calcolo 3 ms: il limite principale non e' lo sparo.
+- Da provare la 0.5.0 su iPhone: suono e vibrazione degli spari, punto di domanda sulle casse, attraversamento dei muri, fluidita'. La definizione scende da sola se le immagini rallentano; la riga finale dice nitidezza, calore e tempo totale nostro.
 - I Mac arm64 di GitHub sono spesso occupati: `runner=macos-15-intel` va bene per core e IPA, ma la prova UI li' supera i 40 minuti.
 
 Il codice dei droni e' ancora presente ma non raggiungibile dal menu.

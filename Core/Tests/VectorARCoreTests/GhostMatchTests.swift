@@ -118,7 +118,7 @@ final class GhostMatchTests: XCTestCase {
             return .flying
         }
         XCTAssertEqual(try outcome(player, reach: 7), .hit)
-        XCTAssertEqual(try outcome(player + [0.7, 0, 0], reach: 7), .spent)
+        XCTAssertEqual(try outcome(player + [0.45, 0, 0], reach: 7), .spent)
         XCTAssertEqual(try outcome(player, reach: 1.5), .spent)
         XCTAssertNil(ScreamWave(id: 0, origin: player, target: player, speed: 3, reach: 7))
     }

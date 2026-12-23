@@ -91,6 +91,7 @@ final class GhostTrial: ObservableObject {
     private var memory = FloorMemory()
     private var clothSteps = 0
     private var meter = FrameMeter()
+    private var sharpness = Sharpness(scale: 3)
     private var nextMoan: TimeInterval = 0
     private var now: TimeInterval = 0
     private var draft = GhostTrialState()
@@ -125,10 +126,11 @@ final class GhostTrial: ObservableObject {
                 publish()
                 return
             }
-            view.environment.sceneUnderstanding.options = [.occlusion, .collision, .physics, .receivesLighting]
+            view.environment.sceneUnderstanding.options = [.occlusion, .collision, .receivesLighting]
             view.debugOptions.insert(.showSceneUnderstanding)
             ar = ARWorldQueries(view: view)
         }
+        sharpness = Sharpness(scale: view.contentScaleFactor)
         subscription = view.scene.subscribe(to: SceneEvents.Update.self) { [weak self] event in
             MainActor.assumeIsolated { self?.frame(seconds: event.deltaTime) }
         }
@@ -374,6 +376,7 @@ final class GhostTrial: ObservableObject {
         draft.report = ""
         rig.setVisible(true)
         rig.connect(view, weapon: .p9, room: room)
+        haptics.prepare(match.arsenal.current.kind)
         nextMoan = now + 0.4
         clock = SimulationClock()
         draft.stage = .playing
@@ -418,8 +421,8 @@ final class GhostTrial: ObservableObject {
     func setTrigger(_ held: Bool) {
         guard draft.stage == .playing || !held else { return }
         if held && !trigger { tapped = true }
+        // La vibrazione dell'ultimo colpo finisce da sola: troncarla la rendeva debole.
         trigger = held
-        if !held { haptics.stopAutomatic() }
     }
 
     func switchWeapon() {
@@ -472,6 +475,7 @@ final class GhostTrial: ObservableObject {
         rig.connect(view, weapon: spec.id, room: room)
         audio.play(.slide)
         haptics.play(.slide)
+        haptics.prepare(spec.id)
     }
 
     // MARK: - Sparo
@@ -537,6 +541,8 @@ final class GhostTrial: ObservableObject {
 
     private func frame(seconds: Double) {
         guard running, let view, seconds.isFinite, seconds > 0 else { return }
+        let started = ContinuousClock.now
+        defer { if draft.stage == .playing { meter.add(whole: started.duration(to: .now)) } }
         now += seconds
         let tracking: Bool
         if let room {
@@ -553,7 +559,10 @@ final class GhostTrial: ObservableObject {
             tracking = false
         }
         draft.tracking = tracking
-        if draft.stage == .playing && !draft.shopping { meter.add(frame: seconds) }
+        if draft.stage == .playing && !draft.shopping {
+            meter.add(frame: seconds)
+            if !virtual, sharpness.add(frame: seconds) { view.contentScaleFactor = sharpness.scale }
+        }
         let steps = draft.shopping ? 0 : clock.advance(seconds: seconds, tracking: tracking)
         guard tracking else { publish(); return }
 
@@ -571,7 +580,7 @@ final class GhostTrial: ObservableObject {
         var near = false
         for (crate, visual) in zip(crates, crateVisuals) {
             let close = draft.stage == .playing && crate.distance(to: player) < GhostCrate.reach
-            visual.update(elapsed, near: close)
+            visual.update(elapsed, near: close, player: player)
             near = near || close
         }
         draft.nearCrate = near
@@ -584,9 +593,10 @@ final class GhostTrial: ObservableObject {
                                       blocked: { point in
                 if crates.contains(where: { hypot($0.position.x - point.x, $0.position.z - point.y) < 0.45 }) { return true }
                 return memory.blocked(point, now: now) { place in
+                    // Raggio stretto, o una porta di 70 cm sembrerebbe chiusa.
                     // Due quote: sopra i tavolini bassi e all'altezza del petto.
-                    world.overlaps([place.x, floor + 0.62, place.y], radius: 0.22) ||
-                        world.overlaps([place.x, floor + 1.25, place.y], radius: 0.22)
+                    world.overlaps([place.x, floor + 0.62, place.y], radius: 0.18) ||
+                        world.overlaps([place.x, floor + 1.25, place.y], radius: 0.18)
                 }
             })
             for event in events { react(to: event, in: match) }
@@ -760,7 +770,8 @@ final class GhostTrial: ObservableObject {
         draft.stage = .lost
         draft.aiming = false
         trigger = false
-        draft.report = meter.summary
+        draft.report = meter.summary + (virtual ? "" : " · nitidezza \(sharpness.label)")
+            + " · calore \(ProcessInfo.processInfo.thermalState.rawValue)/3"
     }
 
     /// Pavimento e quantita' di stanza ricostruita, due volte al secondo.

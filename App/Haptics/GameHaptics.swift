@@ -2,13 +2,11 @@ import CoreHaptics
 import UIKit
 import VectorARCore
 
+/// Decide cosa vibra; il lavoro sta in HapticWorker.
 @MainActor
 final class GameHaptics {
-    private var engine: CHHapticEngine?
-    private var patterns: [SoundCue: CHHapticPattern] = [:]
-    private var automaticPlayer: (any CHHapticAdvancedPatternPlayer)?
-    /// Un lettore per effetto, riusato: crearne uno a ogni sparo costava quanto un fotogramma.
-    private var players: [SoundCue: any CHHapticAdvancedPatternPlayer] = [:]
+    private let worker = HapticWorker()
+    private let supported = CHHapticEngine.capabilitiesForHardware().supportsHaptics
     private let light = UIImpactFeedbackGenerator(style: .light)
     private let medium = UIImpactFeedbackGenerator(style: .medium)
     private let heavy = UIImpactFeedbackGenerator(style: .heavy)
@@ -16,51 +14,95 @@ final class GameHaptics {
     func play(_ cue: SoundCue) {
         guard GamePreferences.shared.hapticsEnabled else { stopAutomatic(); return }
         guard !cue.isLoop, ![.whistle, .shield, .heartbeat, .casing].contains(cue) else { return }
-        let isContinuous = [.smg9, .pdw57, .ar556, .ak762, .charging].contains(cue)
-        if isContinuous || cue == .lxc { stopAutomatic() }
-        do {
-            guard CHHapticEngine.capabilitiesForHardware().supportsHaptics else {
-                fallback(cue)
-                return
+        guard supported else { fallback(cue); return }
+        worker.play(cue)
+    }
+
+    /// Accende il motore e prepara lo sparo prima che serva.
+    func prepare(_ weapon: WeaponKind) {
+        guard supported, GamePreferences.shared.hapticsEnabled else { return }
+        worker.prepare(.weapon(weapon))
+    }
+
+    func stop() { worker.stop() }
+    func stopAutomatic() { worker.stopAutomatic() }
+
+    private func fallback(_ cue: SoundCue) {
+        switch cue {
+        case .enemy, .destroyed, .nova, .m45, .ak762: heavy.impactOccurred()
+        case .hit: light.impactOccurred()
+        case .arc, .pulse, .p9, .ar556, .smg9: medium.impactOccurred()
+        default: light.impactOccurred()
+        }
+    }
+}
+
+/// Core Haptics parla con un altro processo: accendere il motore o far partire una
+/// vibrazione dal fotogramma lo teneva fermo per millisecondi. Tutto lo stato vive
+/// soltanto sulla coda.
+private final class HapticWorker: @unchecked Sendable {
+    private let queue = DispatchQueue(label: "vibrazione", qos: .userInteractive)
+    private var engine: CHHapticEngine?
+    /// Un lettore per effetto, riusato.
+    private var players: [SoundCue: any CHHapticAdvancedPatternPlayer] = [:]
+    private var automaticPlayer: (any CHHapticAdvancedPatternPlayer)?
+
+    func play(_ cue: SoundCue) {
+        queue.async { [self] in
+            let isContinuous = [.smg9, .pdw57, .ar556, .ak762, .charging].contains(cue)
+            if isContinuous || cue == .lxc { silence() }
+            // Un'interruzione puo' aver spento il motore: si riaccende e si riprova una volta.
+            for _ in 0..<2 {
+                do {
+                    let ready = try player(for: cue)
+                    try ready.start(atTime: CHHapticTimeImmediate)
+                    if isContinuous { automaticPlayer = ready }
+                    return
+                } catch {
+                    engine = nil
+                    players = [:]
+                    automaticPlayer = nil
+                }
             }
-            if engine == nil {
-                let newEngine = try CHHapticEngine()
-                newEngine.playsHapticsOnly = true
-                try newEngine.start()
-                players = [:]
-                engine = newEngine
-            }
-            guard let engine else { return }
-            let pattern: CHHapticPattern
-            if let cached = patterns[cue] {
-                pattern = cached
-            } else {
-                pattern = try CHHapticPattern(events: events(for: cue), parameters: [])
-                patterns[cue] = pattern
-            }
-            let player = try players[cue] ?? engine.makeAdvancedPlayer(with: pattern)
-            players[cue] = player
-            try player.start(atTime: CHHapticTimeImmediate)
-            if isContinuous { automaticPlayer = player }
-        } catch {
-            // An interruption may have stopped the engine. Recreate it on the next cue.
-            engine = nil
-            players = [:]
-            automaticPlayer = nil
-            fallback(cue)
         }
     }
 
-    func stop() {
-        stopAutomatic()
-        engine?.stop(completionHandler: nil)
-        engine = nil
-        players = [:]
+    func prepare(_ cue: SoundCue) {
+        queue.async { [self] in _ = try? player(for: cue) }
     }
 
     func stopAutomatic() {
+        queue.async { [self] in silence() }
+    }
+
+    func stop() {
+        queue.async { [self] in
+            silence()
+            engine?.stop(completionHandler: nil)
+            engine = nil
+            players = [:]
+        }
+    }
+
+    private func silence() {
         try? automaticPlayer?.stop(atTime: CHHapticTimeImmediate)
         automaticPlayer = nil
+    }
+
+    private func player(for cue: SoundCue) throws -> any CHHapticAdvancedPatternPlayer {
+        if let ready = players[cue] { return ready }
+        let running: CHHapticEngine
+        if let engine {
+            running = engine
+        } else {
+            running = try CHHapticEngine()
+            running.playsHapticsOnly = true
+            try running.start()
+            engine = running
+        }
+        let created = try running.makeAdvancedPlayer(with: CHHapticPattern(events: events(for: cue), parameters: []))
+        players[cue] = created
+        return created
     }
 
     private func events(for cue: SoundCue) -> [CHHapticEvent] {
@@ -74,21 +116,21 @@ final class GameHaptics {
         case .arc:
             [transient(0.78, 0.85, at: 0), transient(0.52, 0.75, at: 0.025), transient(0.35, 0.5, at: 0.05)]
         case .p9:
-            [transient(0.63, 0.82, at: 0)]
+            blow(length: 0.09, sharpness: 0.62, tail: 0.75)
         case .m45:
-            [transient(0.93, 0.39, at: 0), continuous(0.54, 0.30, at: 0.008, duration: 0.055)]
+            blow(length: 0.14, sharpness: 0.34, tail: 1)
         case .smg9:
-            automaticEvents(.smg9, intensity: 0.53, sharpness: 0.66)
+            automaticEvents(.smg9, intensity: 0.85, sharpness: 0.60)
         case .pdw57:
-            automaticEvents(.pdw57, intensity: 0.43, sharpness: 0.91)
+            automaticEvents(.pdw57, intensity: 0.80, sharpness: 0.75)
         case .ar556:
-            automaticEvents(.ar556, intensity: 0.76, sharpness: 0.76)
+            automaticEvents(.ar556, intensity: 1, sharpness: 0.62)
         case .ak762:
-            automaticEvents(.ak762, intensity: 0.95, sharpness: 0.42)
+            automaticEvents(.ak762, intensity: 1, sharpness: 0.36)
         case .lx1:
-            [continuous(0.32, 0.97, at: 0, duration: 0.065)]
+            [transient(0.75, 0.95, at: 0), continuous(0.65, 0.90, at: 0, duration: 0.08)]
         case .lxc:
-            [transient(0.66, 0.88, at: 0), continuous(0.58, 0.94, at: 0.008, duration: 0.16)]
+            [transient(1, 0.75, at: 0), continuous(0.9, 0.80, at: 0.008, duration: 0.22)]
         case .charging:
             [continuous(0.23, 0.79, at: 0, duration: 0.60)]
         case .emptyClick:
@@ -117,8 +159,16 @@ final class GameHaptics {
 
     private func automaticEvents(_ weapon: WeaponKind, intensity: Float, sharpness: Float) -> [CHHapticEvent] {
         let interval = 1 / Double(weapon.configuration.shotsPerSecond)
+        // Il vuoto prima del colpo dopo fa sentire una raffica e non un ronzio.
         return [transient(intensity, sharpness, at: 0),
-                continuous(intensity * 0.52, sharpness, at: 0.005, duration: interval - 0.005)]
+                continuous(intensity * 0.9, sharpness * 0.6, at: 0, duration: interval * 0.6)]
+    }
+
+    /// Un colpo secco, il rinculo che spinge e il carrello che torna.
+    private func blow(length: TimeInterval, sharpness: Float, tail: Float) -> [CHHapticEvent] {
+        [transient(1, sharpness, at: 0), transient(1, sharpness * 0.5, at: 0.012),
+         continuous(tail, sharpness * 0.4, at: 0, duration: length),
+         transient(0.6, 0.8, at: length + 0.015)]
     }
 
     private func transient(_ intensity: Float, _ sharpness: Float, at time: TimeInterval) -> CHHapticEvent {
@@ -134,14 +184,5 @@ final class GameHaptics {
     private func parameters(_ intensity: Float, _ sharpness: Float) -> [CHHapticEventParameter] {
         [CHHapticEventParameter(parameterID: .hapticIntensity, value: intensity),
          CHHapticEventParameter(parameterID: .hapticSharpness, value: sharpness)]
-    }
-
-    private func fallback(_ cue: SoundCue) {
-        switch cue {
-        case .enemy, .destroyed, .nova, .m45, .ak762: heavy.impactOccurred()
-        case .hit: light.impactOccurred()
-        case .arc, .pulse, .p9, .ar556, .smg9: medium.impactOccurred()
-        default: light.impactOccurred()
-        }
     }
 }

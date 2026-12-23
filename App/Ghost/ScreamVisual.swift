@@ -44,7 +44,7 @@ final class ScreamVisual {
                 let behind = scream.travelled - Float(order) * Self.gap
                 ring.isEnabled = behind > 0
                 guard behind > 0 else { continue }
-                let radius = scream.radius - Float(order) * Self.gap * 0.09
+                let radius = scream.radius - Float(order) * Self.gap * ScreamWave.spread
                 ring.transform = Transform(scale: SIMD3(repeating: radius), rotation: rotation,
                                            translation: scream.origin + scream.direction * behind)
             }

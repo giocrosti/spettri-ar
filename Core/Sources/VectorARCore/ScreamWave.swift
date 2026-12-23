@@ -24,7 +24,11 @@ public struct ScreamWave: Sendable, Identifiable {
         direction = axis / length
     }
 
-    public var radius: Float { 0.10 + 0.09 * travelled }
+    /// Raggio alla bocca e quanto si allarga per ogni metro.
+    public static let mouth: Float = 0.07
+    public static let spread: Float = 0.063
+
+    public var radius: Float { Self.mouth + Self.spread * travelled }
     public var center: SIMD3<Float> { origin + direction * travelled }
 
     public mutating func update(_ dt: Float, player: SIMD3<Float>) -> Outcome {

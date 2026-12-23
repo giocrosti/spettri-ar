@@ -86,6 +86,13 @@ public struct Ghost: Sendable {
     private var route: [SIMD2<Float>] = []
     private var nextPlan: Float = 0
     private var withoutRoute: Float = 0
+    /// Attraversa l'ostacolo invece di girarci attorno.
+    private var phasing = false
+    private var insideWall = false
+    private var phased: Float = 0
+    /// Dove si trovava l'ultima volta che ha fatto strada davvero.
+    private var milestone: SIMD2<Float>
+    private var sinceMilestone: Float = 0
 
     public static let emergeDepth: Float = 0.65
     public static let waitingGap: Float = 0.6
@@ -102,6 +109,7 @@ public struct Ghost: Sendable {
         health = tuning.health
         let start = gate.center - gate.normal * Self.emergeDepth
         ground = [start.x, start.z]
+        milestone = ground
         pose = GhostPose(position: [start.x, floor + gate.sill + 0.02, start.z], yaw: atan2(gate.normal.x, gate.normal.z))
     }
 
@@ -205,6 +213,8 @@ public struct Ghost: Sendable {
         health = max(0, health - damage * (head ? tuning.headMultiplier : 1))
         flinch = 1
         velocity *= 0.15
+        // Sotto una raffica sta fermo per i colpi, non perche' e' incastrato.
+        sinceMilestone = 0
         guard health == 0 else { return false }
         enter(.dying)
         return true
@@ -235,6 +245,7 @@ public struct Ghost: Sendable {
     private mutating func enter(_ next: Phase) {
         phase = next
         phaseTime = 0
+        sinceMilestone = 0
     }
 
     private func separation(from others: [SIMD2<Float>], toward: SIMD2<Float>) -> SIMD2<Float> {
@@ -261,7 +272,19 @@ public struct Ghost: Sendable {
     }
 
     private mutating func hunt(_ dt: Float, target: SIMD2<Float>, apart: SIMD2<Float>, blocked: (SIMD2<Float>) -> Bool) {
-        if age >= nextPlan {
+        let inside = blocked(ground)
+        if phasing {
+            phased += dt
+            insideWall = insideWall || inside
+            if !inside && (insideWall || phased > 2.5) {
+                phasing = false
+                withoutRoute = 0
+                nextPlan = age
+                milestone = ground
+                sinceMilestone = 0
+            }
+        }
+        if !phasing && age >= nextPlan {
             nextPlan = age + 0.6
             if let found = GhostPath.find(from: ground, to: target, reach: tuning.attackDistance * 0.9, blocked: blocked) {
                 route = found
@@ -273,27 +296,36 @@ public struct Ghost: Sendable {
             }
         }
         while let next = route.first, route.count > 1, simd_distance(next, ground) < 0.18 { route.removeFirst() }
-        let ghosting: Bool
-        let destination: SIMD2<Float>
-        if let next = route.first {
-            destination = route.count == 1 ? target : next
-            ghosting = false
-        } else {
-            withoutRoute += dt
-            // Dopo un po' attraversa l'ostacolo: e' un fantasma, e un nemico
-            // incastrato dietro una sedia fermerebbe la partita.
-            ghosting = withoutRoute > 3
-            destination = ghosting ? target : ground
+        // Una strada puo' esistere sulla carta e non lasciarlo passare: conta quanta ne fa.
+        sinceMilestone += dt
+        if simd_distance(ground, milestone) > 0.25 {
+            milestone = ground
+            sinceMilestone = 0
         }
+        if route.isEmpty { withoutRoute += dt }
+        let stuck = sinceMilestone > 1.2 && simd_distance(ground, target) > tuning.attackDistance
+        if !phasing && (withoutRoute > 0.3 || stuck) {
+            // E' un fantasma: piuttosto che restare fermo dietro un muro, lo attraversa.
+            phasing = true
+            insideWall = false
+            phased = 0
+            route = []
+        }
+        let destination = phasing ? target : route.count == 1 ? target : route.first ?? ground
         let delta = destination - ground
         let length = simd_length(delta)
-        let forward = length > 0.01 ? delta / length * tuning.speed * (ghosting ? 0.6 : 1) : .zero
+        let forward = length > 0.01 ? delta / length * tuning.speed * (phasing ? 0.8 : 1) : .zero
         let wanted = forward + apart
         velocity += (wanted - velocity) * min(1, dt * 3)
-        let next = ground + velocity * dt
-        if ghosting || !blocked(next) || blocked(ground) {
-            ground = next
-        } else {
+        if phasing || inside {
+            ground += velocity * dt
+            return
+        }
+        // Contro uno spigolo scivola di lato invece di piantarsi.
+        let ways = [velocity, forward, SIMD2<Float>(velocity.x, 0), SIMD2<Float>(0, velocity.y)]
+        if let way = ways.first(where: { simd_length($0) > 0.02 && !blocked(ground + $0 * dt) }) {
+            ground += way * dt
+        } else if simd_length(velocity) > 0.02 {
             velocity = .zero
             nextPlan = min(nextPlan, age + 0.1)
         }
@@ -345,7 +377,7 @@ public enum GhostPath {
     private struct Cell: Hashable { var x: Int; var z: Int }
 
     public static func find(from: SIMD2<Float>, to: SIMD2<Float>, reach: Float, cell size: Float = 0.25,
-                            limit: Int = 500, blocked: (SIMD2<Float>) -> Bool) -> [SIMD2<Float>]? {
+                            limit: Int = 800, blocked: (SIMD2<Float>) -> Bool) -> [SIMD2<Float>]? {
         guard size > 0, limit > 0, simd_distance(from, to).isFinite else { return nil }
         if clear(from, to, reach: reach, target: to, blocked) { return [to] }
 
@@ -387,7 +419,8 @@ public enum GhostPath {
                     guard cost < costs[next, default: .infinity] else { continue }
                     costs[next] = cost
                     parents[next] = current
-                    open[next] = cost + simd_distance(point(next), to)
+                    // Un po' di fretta verso l'arrivo: meno celle visitate, giri lunghi ancora possibili.
+                    open[next] = cost + 1.3 * simd_distance(point(next), to)
                 }
             }
         }

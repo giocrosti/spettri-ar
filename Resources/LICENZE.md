@@ -20,6 +20,8 @@ I file WAV di questa sezione sono stati sintetizzati appositamente per VECTOR AR
 
 I campioni `<segnale>_1.wav`, `<segnale>_2.wav`, `<segnale>_3.wav` sono varianti PCM stereo, 16 bit, 44.100 Hz. I campioni registrati derivano dalle anteprime MP3 CC0 delle fonti qui elencate. Le modifiche consistono in ritaglio del singolo evento, dissolvenze, normalizzazione, equalizzazione e variazione di velocità. Le varianti LX1, LXC e charging sono sintesi originali del progetto. Tutti i nuovi WAV sono riproducibili tramite `Scripts/prepare_weapon_audio.py`.
 
+Per gli spari a proiettile quei ritagli stanno in `Scripts/weapon_audio` e `Scripts/enhance_weapon_audio.py` ne ricava i file di gioco: saturazione, spinta bassa e risposta della stanza sintetizzate, piu' il carrello di `slide`.
+
 Fonti registrate o elaborate da registrazioni, con licenza [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/):
 
 | Segnale | Registrazione, autore e fonte |

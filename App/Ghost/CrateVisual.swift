@@ -20,6 +20,9 @@ final class CrateVisual {
     private let root = AnchorEntity(world: SIMD3<Float>.zero)
     private let lid = Entity()
     private var open: Float = 0
+    private let sign = Entity()
+    private var age: Float = 0
+    private static let signHeight: Float = 0.78
 
     init(crate: GhostCrate) {
         let size = GhostCrate.size
@@ -66,12 +69,53 @@ final class CrateVisual {
             box([0.034, 0.034, size.z + 0.014], [x * size.x, 0.015, size.z / 2], iron, in: lid)
         }
         box([0.07, 0.075, 0.014], [0, -0.005, size.z + 0.010], iron, in: lid)
+
+        // Il punto di domanda si vede da lontano e in penombra: la cassa a terra no.
+        let yellow = UIColor(red: 1, green: 0.82, blue: 0.08, alpha: 1)
+        let mark = ModelEntity(mesh: .generateText("?", extrusionDepth: 0.035, font: .systemFont(ofSize: 0.36, weight: .black)),
+                               materials: [UnlitMaterial(color: yellow)])
+        mark.position = -mark.model!.mesh.bounds.center
+        sign.addChild(mark)
+        if let texture = Self.glowTexture {
+            var halo = UnlitMaterial()
+            halo.color = .init(tint: .white, texture: .init(texture))
+            halo.blending = .transparent(opacity: .init(floatLiteral: 1))
+            halo.faceCulling = .none
+            let glow = ModelEntity(mesh: .generatePlane(width: 0.75, height: 0.75), materials: [halo])
+            glow.name = "ghostSurface"
+            glow.position.z = -0.03
+            sign.addChild(glow)
+        }
+        sign.position.y = Self.signHeight
+        root.addChild(sign)
     }
 
     func show(in view: ARView) { view.scene.addAnchor(root) }
     func remove() { root.removeFromParent() }
 
-    func update(_ dt: Float, near: Bool) {
+    /// Alone giallo che sfuma dal centro, uguale per tutte le casse.
+    private static let glowTexture: TextureResource? = {
+        let side = 128
+        guard let context = CGContext(data: nil, width: side, height: side, bitsPerComponent: 8, bytesPerRow: 0,
+                                      space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        let colors = [0.75, 0.28, 0].map { UIColor(red: 1, green: 0.76, blue: 0.10, alpha: $0).cgColor } as CFArray
+        guard let gradient = CGGradient(colorsSpace: context.colorSpace, colors: colors, locations: [0, 0.45, 1]) else { return nil }
+        let center = CGPoint(x: side / 2, y: side / 2)
+        context.drawRadialGradient(gradient, startCenter: center, startRadius: 0, endCenter: center,
+                                   endRadius: CGFloat(side) / 2, options: [])
+        guard let image = context.makeImage() else { return nil }
+        return try? TextureResource(image: image, options: .init(semantic: .color))
+    }()
+
+    func update(_ dt: Float, near: Bool, player: SIMD3<Float>) {
+        // Sempre rivolto al giocatore: visto da dietro un punto di domanda e' al contrario.
+        age += dt
+        let away = player - root.position
+        let facing = simd_quatf(angle: atan2(away.x, away.z), axis: [0, 1, 0])
+        sign.orientation = root.orientation.inverse * facing
+        sign.position.y = Self.signHeight + 0.03 * sin(age * 2.2)
+        sign.scale = SIMD3(repeating: 1 + 0.04 * sin(age * 4.4))
         let target: Float = near ? 1 : 0
         guard abs(target - open) > 0.001 else { return }
         open += (target - open) * (1 - exp(-7 * dt))

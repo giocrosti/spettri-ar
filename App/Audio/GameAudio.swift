@@ -44,6 +44,7 @@ final class GameAudio {
             do {
                 try configureSession()
                 if !engine.isRunning { try engine.start() }
+                wakeWeaponVoices()
                 startMusic()
                 for index in droneAssignments.values where !droneVoices[index].isPlaying {
                     droneVoices[index].play()
@@ -74,16 +75,17 @@ final class GameAudio {
             newEngine.attach(tick)
             newEngine.connect(tick, to: newEngine.mainMixerNode, format: format)
             confirmation = tick
-            let weaponNodes = (0..<6).map { _ in AVAudioPlayerNode() }
-            let pitches = (0..<6).map { _ in AVAudioUnitVarispeed() }
+            let weaponNodes = (0..<10).map { _ in AVAudioPlayerNode() }
+            let pitches = (0..<10).map { _ in AVAudioUnitVarispeed() }
             let weaponMixer = AVAudioMixerNode()
-            let weaponReverb = AVAudioUnitReverb()
-            weaponReverb.loadFactoryPreset(.smallRoom)
-            weaponReverb.wetDryMix = 7
+            // Le code delle raffiche si sommano: senza un limitatore gracchierebbero.
+            let limiter = AVAudioUnitEffect(audioComponentDescription: AudioComponentDescription(
+                componentType: kAudioUnitType_Effect, componentSubType: kAudioUnitSubType_PeakLimiter,
+                componentManufacturer: kAudioUnitManufacturer_Apple, componentFlags: 0, componentFlagsMask: 0))
             newEngine.attach(weaponMixer)
-            newEngine.attach(weaponReverb)
-            newEngine.connect(weaponMixer, to: weaponReverb, format: weaponFormat)
-            newEngine.connect(weaponReverb, to: newEngine.mainMixerNode, format: weaponFormat)
+            newEngine.attach(limiter)
+            newEngine.connect(weaponMixer, to: limiter, format: weaponFormat)
+            newEngine.connect(limiter, to: newEngine.mainMixerNode, format: weaponFormat)
             for (node, pitch) in zip(weaponNodes, pitches) {
                 newEngine.attach(node)
                 newEngine.attach(pitch)
@@ -127,11 +129,17 @@ final class GameAudio {
             if let buffer = buffers[.musicTension] {
                 risingMusic.scheduleBuffer(buffer, at: nil, options: .loops)
             }
+            wakeWeaponVoices()
             applyMusicVolume()
             startMusic()
         } catch {
             stop()
         }
+    }
+
+    /// Accese in anticipo e in silenzio: avviarle allo sparo costava tempo al fotogramma.
+    private func wakeWeaponVoices() {
+        for voice in weaponVoices where !voice.isPlaying { voice.play() }
     }
 
     func updateListener(_ transform: simd_float4x4) {

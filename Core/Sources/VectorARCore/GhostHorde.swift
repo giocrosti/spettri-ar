@@ -29,6 +29,8 @@ public struct WaveRules: Sendable {
     public let screamDamage: Float = 18
     public let screamSpeed: Float
     private let base: GhostTuning
+    /// Provata sul telefono, l'andatura calcolata era troppo svelta del dieci per cento.
+    private static let calm: Float = 0.9
 
     public init(level: GhostLevel, wave: Int) {
         let step = Float(max(1, wave) - 1)
@@ -49,7 +51,7 @@ public struct WaveRules: Sendable {
         screamSpeed = min(4.5, 3 + 0.1 * step)
         var tuning = GhostTuning()
         tuning.health = start.health * (1 + start.growth * step)
-        tuning.speed = min(start.limit, start.speed + start.pace * step)
+        tuning.speed = Self.calm * min(start.limit, start.speed + start.pace * step)
         tuning.windup = max(0.3, start.windup - 0.012 * step)
         tuning.slapDamage = start.slap
         tuning.emergeDuration = max(1.2, 1.9 - 0.07 * step)

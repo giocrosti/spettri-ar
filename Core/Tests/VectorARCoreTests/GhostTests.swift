@@ -114,6 +114,41 @@ final class GhostTests: XCTestCase {
         XCTAssertTrue(slapped)
     }
 
+    /// Un muro senza varchi non deve tenerlo fermo per secondi.
+    func testAGhostPassesAClosedWallWithoutWaiting() throws {
+        let wall: (SIMD2<Float>) -> Bool = { abs($0.y - 1.4) < 0.2 }
+        var ghost = try hunting()
+        var still: Float = 0
+        var longest: Float = 0
+        for _ in 0..<600 {
+            let before = ghost.pose.position
+            _ = ghost.update(dt, player: player, blocked: wall)
+            guard ghost.phase == .hunting else { break }
+            let moved = hypot(ghost.pose.position.x - before.x, ghost.pose.position.z - before.z)
+            still = moved < 0.1 * dt ? still + dt : 0
+            longest = max(longest, still)
+        }
+        XCTAssertNotEqual(ghost.phase, .hunting)
+        XCTAssertLessThan(longest, 1)
+    }
+
+    /// La mappa promette un passaggio che poi non c'e': succede con la mesh del LiDAR.
+    func testAGhostThatMakesNoProgressPassesThrough() throws {
+        var ghost = try hunting()
+        var asked = 0
+        var slapped = false
+        for _ in 0..<1500 where !slapped {
+            let place = ghost.pose.position.z
+            slapped = ghost.update(dt, player: player) { point in
+                asked += 1
+                // Il muro c'e' solo per chi gli sta davanti, non per chi cerca la strada.
+                return abs(point.y - 1.4) < 0.2 && abs(place - point.y) < 0.05
+            }.contains(.slap(25))
+        }
+        XCTAssertGreaterThan(asked, 0)
+        XCTAssertTrue(slapped)
+    }
+
     func testFloorMemoryAsksTheRoomOnce() {
         var memory = FloorMemory()
         var asked = 0
