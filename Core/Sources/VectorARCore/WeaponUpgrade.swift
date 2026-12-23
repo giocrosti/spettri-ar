@@ -17,9 +17,9 @@ public enum WeaponUpgrade: String, CaseIterable, Codable, Sendable {
         let laser = kind.configuration.round == .beam
         switch self {
         case .quickMagazine: return laser ? "Cella rapida" : "Caricatore rapido"
-        case .extendedMagazine: return laser ? "Cella maggiorata" : "Caricatore maggiorato"
+        case .extendedMagazine: return laser ? "Cella ampia" : "Caricatore ampio"
         case .sight: return "Mirino a punto rosso"
-        case .rounds: return laser ? "Emettitore potenziato" : "Proiettili potenziati"
+        case .rounds: return laser ? "Raggio potenziato" : "Proiettili potenziati"
         case .stock: return kind.configuration.category == .pistol ? "Impugnatura stabile" : "Calcio stabilizzato"
         }
     }
@@ -27,8 +27,8 @@ public enum WeaponUpgrade: String, CaseIterable, Codable, Sendable {
     public var effect: String {
         switch self {
         case .quickMagazine: "Ricarica più veloce del 35%"
-        case .extendedMagazine: "40% di colpi in più nel caricatore"
-        case .sight: "+30% di danni alla testa, raffiche più precise mirando"
+        case .extendedMagazine: "40% di colpi in più"
+        case .sight: "30% di danni in più alla testa, mira più ferma"
         case .rounds: "30% di danni in più"
         case .stock: "Tiro dal fianco più preciso del 40%"
         }

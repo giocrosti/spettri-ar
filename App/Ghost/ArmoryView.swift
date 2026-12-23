@@ -243,7 +243,7 @@ struct ArmoryView: View {
                         Image(uiImage: image).resizable().scaledToFit().frame(width: 34, height: 40)
                     }
                 }
-                Text(has ? "Montato" : !shop ? "Non montato" : owned ? "\(price) €" : "\(price) € · serve l’arma")
+                Text(has ? "Montato" : !shop ? "Non montato" : owned ? "\(price) €" : "\(price) € + arma")
                     .font(.caption.weight(.bold).monospacedDigit())
                     .lineLimit(1).minimumScaleFactor(0.6)
                     .foregroundStyle(has ? ice : enabled ? Color.yellow : Color.white.opacity(0.5))
