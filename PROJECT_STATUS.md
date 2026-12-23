@@ -24,7 +24,7 @@ Scansione di una stanza o della casa intera, che si puo' salvare e riconoscere l
 - 0.6.0 provata dall'utente: "funziona bene"; 51 fps, scatti 13% (54% dopo uno sparo), calcolo 2,6 ms, nitidezza 80%; perde all'ondata 6 a Difficile.
 - 0.7.0: superati in CI compilazione iPhone, test Core e 4 test UI (run 51316239152); schermate di cassa, zaino, pausa e ricarica guardate. Dopo quella run sono cambiati solo testi dei miglioramenti: l'esito della build finale e' nella pagina Actions.
 - 0.7.0 provata dall'utente: arma e mani vanno bene; 29 fps, scatti 99%, calcolo 3,8 ms, calore 2/3. Causa: a telefono caldo sceglievamo noi la camera a 30 fps. Perde all'ondata 8 a Difficile.
-- 0.8.0: esito della build finale nella pagina Actions.
+- 0.8.0, commit `0774ff5`, lo stesso dell'IPA: superati in CI compilazione iPhone, 200 test Core (uno saltato) e test UI (run 51383059155 e 51383081718); schermate di cassa, zaino, ricarica e cambio arma guardate.
 - Da provare la 0.8.0 su iPhone: scansione della casa, salvataggio e riconoscimento, fantasmi fra le stanze, 60 fps e calore, armi nuove in mano e in mira.
 - I Mac arm64 di GitHub sono spesso occupati: `runner=macos-15-intel` va bene per core e IPA, ma la prova UI li' supera i 40 minuti.
 
