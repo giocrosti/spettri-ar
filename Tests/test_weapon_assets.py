@@ -61,7 +61,8 @@ class WeaponAssets(unittest.TestCase):
             self.assertLess(max(struct.unpack_from(f'<{indices}I', data, 16 + parts * 8)), vertices)
 
     def test_stereo_variants(self):
-        for name in WEAPONS + ('emptyClick', 'slide', 'casing', 'reload', 'charging'):
+        for name in WEAPONS + ('sg12', 'mg5', 'gl40', 'tz9', 'vx6', 'sr8', 'explosion', 'spinup',
+                               'emptyClick', 'slide', 'casing', 'reload', 'charging'):
             samples = set()
             for index in range(1, 4):
                 with wave.open(str(ROOT / 'Audio' / f'{name}_{index}.wav')) as audio:

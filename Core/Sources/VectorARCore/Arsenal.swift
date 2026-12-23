@@ -14,6 +14,8 @@ public struct Firearm: Sendable {
     public private(set) var reloadRemaining: Float = 0
     /// Carica del laser pesante, da zero a uno.
     public private(set) var charge: Float = 0
+    /// Giri delle canne rotanti, da zero a uno: sotto uno non sparano ancora.
+    public private(set) var spin: Float = 0
     private var reloadTotal: Float = 1
     private var cooldown: Float = 0
     private var bloom: Float = 0
@@ -29,8 +31,8 @@ public struct Firearm: Sendable {
         reserve = fullReserve
     }
 
-    /// La scorta piena: sei caricatori, assente per la pistola di partenza.
-    public var fullReserve: Int? { kind == .p9 ? nil : spec.magazineCapacity * 6 }
+    /// La scorta piena, assente per la pistola di partenza.
+    public var fullReserve: Int? { kind == .p9 ? nil : spec.magazineCapacity * spec.spares }
 
     public var kind: WeaponKind { spec.id }
     public var reloading: Bool { reloadRemaining > 0 }
@@ -46,6 +48,11 @@ public struct Firearm: Sendable {
         // Il resto negativo tiene la cadenza media anche se non e' multipla del passo.
         cooldown = max(-dt, cooldown - dt)
         bloom = max(0, bloom - dt * spec.spreadCap / max(0.05, spec.spreadRecovery))
+        if spec.spinUp > 0 {
+            // Rallentano piano: fra una raffica e l'altra non si riparte da fermi.
+            let turning = held && !reloading && ammo > 0
+            spin = turning ? min(1, spin + dt / spec.spinUp) : max(0, spin - dt / (spec.spinUp * 1.5))
+        }
         if reloading {
             reloadRemaining = max(0, reloadRemaining - dt)
             if !reloading { fill() }
@@ -61,7 +68,7 @@ public struct Firearm: Sendable {
             guard pending > 0, cooldown <= 0 else { return nil }
             pending = 0
         case .auto:
-            guard held, cooldown <= 0 else { return nil }
+            guard held, cooldown <= 0, spec.spinUp == 0 || spin >= 1 else { return nil }
         case .charge:
             guard held, cooldown <= 0 else { charge = 0; return nil }
             charge = min(1, charge + dt / max(0.05, spec.chargeDuration))
@@ -107,6 +114,7 @@ public struct Firearm: Sendable {
     mutating func holster() {
         reloadRemaining = 0
         charge = 0
+        spin = 0
         wasHeld = true
     }
 
@@ -132,6 +140,18 @@ public struct Firearm: Sendable {
         return SIMD2<Float>(cos(angle), sin(angle)) * radius
     }
 
+    /// La direzione di ogni pallino. Mirare stringe la rosa, ma resta una rosa.
+    public mutating func pattern(aiming: Bool) -> [SIMD2<Float>] {
+        guard spec.pellets > 1 else { return [deviation(aiming: aiming)] }
+        let cone = aiming ? spec.aimedSpread * (upgrades.contains(.sight) ? 0.8 : 1) : hipCone
+        return (0..<spec.pellets).map { index in
+            // Uno sempre al centro: a bruciapelo il colpo deve andare dove si guarda.
+            guard index > 0 else { return .zero }
+            let angle = (Float(index) + random() * 0.6) / Float(spec.pellets - 1) * 2 * Float.pi
+            return SIMD2<Float>(cos(angle), sin(angle)) * (cone * (0.35 + 0.65 * random()))
+        }
+    }
+
     private mutating func random() -> Float {
         seed = seed &* 6_364_136_223_846_793_005 &+ 1
         return Float(seed >> 40) / 16_777_216
@@ -140,24 +160,31 @@ public struct Firearm: Sendable {
 
 /// Listino delle casse.
 public enum GhostShop {
-    public static let stock: [WeaponKind] = [.m45, .pdw57, .smg9, .ar556, .ak762, .lx1, .lxc]
+    public static let stock: [WeaponKind] = [.m45, .pdw57, .smg9, .sg12, .ar556, .ak762, .lx1, .mg5, .sr8, .lxc, .gl40, .tz9, .vx6]
 
     public static func price(_ kind: WeaponKind) -> Int {
         switch kind {
         case .p9: 0
-        case .m45: 500
-        case .pdw57: 900
-        case .smg9: 1_000
-        case .ar556: 1_800
-        case .ak762: 2_200
-        case .lx1: 2_800
-        case .lxc: 3_500
+        case .m45: 750
+        case .pdw57: 1_350
+        case .smg9: 1_500
+        case .sg12: 2_000
+        case .ar556: 2_700
+        case .ak762: 3_300
+        case .lx1: 4_200
+        case .mg5: 4_500
+        case .sr8: 5_000
+        case .lxc: 5_250
+        case .gl40: 6_000
+        case .tz9: 8_000
+        case .vx6: 10_000
         }
     }
 
     public static func refillPrice(_ kind: WeaponKind) -> Int { max(100, price(kind) * 3 / 10 / 50 * 50) }
 
-    /// In proporzione all'arma, arrotondato a 50. La pistola di partenza vale come una da 700.
+    /// In proporzione all'arma, arrotondato a 50. La pistola di partenza vale come una da 1050.
+    /// Tutti i pezzi insieme costano quasi il triplo dell'arma: a prezzi piu' bassi i soldi avanzavano.
     public static func price(_ upgrade: WeaponUpgrade, on kind: WeaponKind) -> Int {
         let share: Int = switch upgrade {
         case .rounds: 50
@@ -165,13 +192,18 @@ public enum GhostShop {
         case .quickMagazine, .sight: 30
         case .stock: 25
         }
-        return (max(700, price(kind)) * share / 100 + 49) / 50 * 50
+        return (max(1_050, price(kind)) * share * 5 / 300 + 49) / 50 * 50
+    }
+
+    /// Quanto torna indietro lasciando un'arma coi suoi pezzi: il 30% di quel che e' costata.
+    public static func refund(_ kind: WeaponKind, upgrades: Set<WeaponUpgrade>) -> Int {
+        (price(kind) + upgrades.reduce(0) { $0 + price($1, on: kind) }) * 3 / 10
     }
 }
 
 /// La pistola di partenza piu' due armi comprate.
 public struct Arsenal: Sendable {
-    public enum Purchase: Sendable, Equatable { case bought, refilled, tooExpensive, full }
+    public enum Purchase: Sendable, Equatable { case bought, refilled, tooExpensive, full, needsRoom }
     public static let bought = 2
     public static let switchDuration: Float = 0.35
 
@@ -199,16 +231,19 @@ public struct Arsenal: Sendable {
         guard switching == 0 else { return false }
         return weapons[selected].reload()
     }
-    public mutating func deviation(aiming: Bool) -> SIMD2<Float> { weapons[selected].deviation(aiming: aiming) }
+    public mutating func pattern(aiming: Bool) -> [SIMD2<Float>] { weapons[selected].pattern(aiming: aiming) }
 
     public mutating func next() {
         guard weapons.count > 1 else { return }
         select((selected + 1) % weapons.count)
     }
 
-    /// Compra l'arma, o le munizioni se c'e' gia'. A mani piene sostituisce quella
-    /// impugnata; se e' la pistola, la prima comprata.
-    public mutating func buy(_ kind: WeaponKind, money: inout Int) -> Purchase {
+    /// Due armi comprate sono il massimo: per la terza bisogna dire quale lasciare.
+    public var crowded: Bool { weapons.count > Self.bought }
+
+    /// Compra l'arma, o le munizioni se c'e' gia'. A mani piene serve `dropping`, l'arma da lasciare:
+    /// il suo rimborso vale gia' per pagare la nuova. La pistola di partenza non si lascia.
+    public mutating func buy(_ kind: WeaponKind, dropping: WeaponKind? = nil, money: inout Int) -> Purchase {
         if let index = weapons.firstIndex(where: { $0.kind == kind }) {
             guard !weapons[index].full else { return .full }
             guard money >= GhostShop.refillPrice(kind) else { return .tooExpensive }
@@ -216,16 +251,20 @@ public struct Arsenal: Sendable {
             weapons[index].refill()
             return .refilled
         }
-        guard GhostShop.stock.contains(kind), money >= GhostShop.price(kind) else { return .tooExpensive }
-        money -= GhostShop.price(kind)
-        if weapons.count <= Self.bought {
+        guard GhostShop.stock.contains(kind) else { return .tooExpensive }
+        guard crowded else {
+            guard money >= GhostShop.price(kind) else { return .tooExpensive }
+            money -= GhostShop.price(kind)
             weapons.append(Firearm(kind))
             select(weapons.count - 1)
-        } else {
-            let index = selected == 0 ? 1 : selected
-            weapons[index] = Firearm(kind)
-            select(index)
+            return .bought
         }
+        guard let dropping, dropping != .p9, let index = weapons.firstIndex(where: { $0.kind == dropping }) else { return .needsRoom }
+        let balance = money + GhostShop.refund(weapons[index].kind, upgrades: weapons[index].upgrades) - GhostShop.price(kind)
+        guard balance >= 0 else { return .tooExpensive }
+        money = balance
+        weapons[index] = Firearm(kind)
+        select(index)
         return .bought
     }
 

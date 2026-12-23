@@ -49,7 +49,7 @@ struct GhostTrialState: Equatable {
     var hitSequence = 0
     var hitWasHead = false
     var slapSequence = 0
-    /// Radianti, positivo a destra. Assente se il fantasma e' inquadrato.
+    /// Da che parte girarsi: -1 a sinistra, 1 a destra. Assente se il fantasma e' inquadrato.
     var bearing: Double?
 }
 
@@ -65,6 +65,7 @@ final class GhostTrial: ObservableObject {
     static let maxCrates = 5
 
     let virtual: Bool
+    let map = MapFeed()
     private let restoring: Bool
     private let capabilities = ScanCapabilities()
     private let audio = GameAudio()
@@ -91,11 +92,15 @@ final class GhostTrial: ObservableObject {
     private var shown: [Int] = []
     /// Un lenzuolo a riposo per ingresso, da copiare a ogni entrata.
     private var resting: [GhostCloth] = []
+    /// Quello dei fantasmini, nel loro mondo ingrandito.
+    private var restingMini: GhostCloth?
     private var screamVisual: ScreamVisual?
+    private var throwVisual: ThrowVisual?
     private var trigger = false
     /// Un tocco piu' breve di un fotogramma deve sparare lo stesso.
     private var tapped = false
     private var chargeAnnounced = false
+    private var spinning = false
     #if DEBUG
     private var testTarget: (slot: Int, serial: Int)?
     #endif
@@ -118,6 +123,7 @@ final class GhostTrial: ObservableObject {
     private var away: Set<Int> = []
     private var clothSteps = 0
     private var meter = FrameMeter()
+    private let load = MainLoad()
     private var sharpness = Sharpness(scale: 3)
     private var nextMoan: TimeInterval = 0
     private var now: TimeInterval = 0
@@ -178,6 +184,7 @@ final class GhostTrial: ObservableObject {
         room = nil
         ar = nil
         if !virtual { view?.session.pause() }
+        load.stop()
         audio.stop()
         haptics.stop()
         running = false
@@ -421,6 +428,7 @@ final class GhostTrial: ObservableObject {
 
     private func begin() {
         running = true
+        load.start()
         clock = SimulationClock()
         audio.start(music: false)
     }
@@ -620,14 +628,23 @@ final class GhostTrial: ObservableObject {
         var match = GhostMatch(level: level, gates: usable, interval: interval)
         #if DEBUG && targetEnvironment(simulator)
         let arguments = ProcessInfo.processInfo.arguments
-        if arguments.contains("-LateWave") { match = GhostMatch(level: level, gates: gates, money: 5_000, skipping: 4) }
+        if arguments.contains("-LateWave") { match = GhostMatch(level: level, gates: gates, money: 60_000, skipping: 4) }
+        // Da questa ondata il primo rosso entra senza dover prima eliminare nessuno.
+        if arguments.contains("-RedWave") { match = GhostMatch(level: level, gates: gates, money: 60_000, skipping: 9) }
         // La prova automatica misura i colpi: su un runner lento morirebbe prima di sparare.
         match.harmless = arguments.contains("-GhostTest")
         testTarget = nil
         #endif
         resting = gates.map { GhostVisual.restingCloth(pose: Ghost(gate: $0).pose, floor: $0.center.y) }
-        guard let created = try? (0..<GhostHorde.capacity).map({ (_: Int) throws -> GhostVisual in
-            try GhostVisual(cloth: resting[0], gate: gates[0])
+        map.prepare(plan)
+        let small = WaveRules(level: level, wave: 1).tuning(.mini).scale
+        var tiny = GhostPose(position: gates[0].center)
+        tiny.scale = small
+        let mini = GhostVisual.restingCloth(pose: tiny.enlarged, floor: gates[0].center.y / small, small: true)
+        restingMini = mini
+        guard let created = try? (0..<GhostHorde.capacity).map({ (slot: Int) throws -> GhostVisual in
+            slot < GhostHorde.big ? try GhostVisual(cloth: resting[0], gate: gates[0])
+                : try GhostVisual(cloth: mini, gate: gates[0], scale: small)
         }) else {
             draft.message = "Impossibile creare i fantasmi su questo dispositivo."
             publish()
@@ -643,6 +660,7 @@ final class GhostTrial: ObservableObject {
         visuals = created
         shown = [Int](repeating: 0, count: created.count)
         screamVisual = ScreamVisual(view: view)
+        throwVisual = ThrowVisual(view: view)
         self.match = match
         clothSteps = 0
         meter = FrameMeter()
@@ -667,6 +685,8 @@ final class GhostTrial: ObservableObject {
         away = []
         screamVisual?.remove()
         screamVisual = nil
+        throwVisual?.remove()
+        throwVisual = nil
         #if targetEnvironment(simulator)
         SimulatorProjection.ghosts = []
         #endif
@@ -750,16 +770,16 @@ final class GhostTrial: ObservableObject {
         publish()
     }
 
-    func buy(_ kind: WeaponKind) {
-        guard draft.panel == .shop, let outcome = match?.buy(kind) else { return }
+    func buy(_ kind: WeaponKind, dropping: WeaponKind? = nil) {
+        guard draft.panel == .shop, let outcome = match?.buy(kind, dropping: dropping) else { return }
         switch outcome {
         case .bought:
-            draft.message = "\(kind.label) comprata"
+            draft.message = dropping.map { "\(kind.label) al posto di \($0.label)" } ?? "Comprata: \(kind.label)"
             showWeapon()
         case .refilled:
             draft.message = "Munizioni al completo"
             audio.play(.reload)
-        case .tooExpensive, .full:
+        case .tooExpensive, .full, .needsRoom:
             haptics.play(.emptyClick)
         }
         publish()
@@ -768,8 +788,8 @@ final class GhostTrial: ObservableObject {
     private func showWeapon() {
         guard let view, let gun = match?.arsenal.current else { return }
         let spec = gun.spec
-        // Gli effetti dei laser si preparano qui, a gioco fermo, e non al primo sparo.
-        if spec.round == .beam { effects.connect(view) }
+        // Raggi e scoppi si preparano qui, a gioco fermo, e non al primo sparo.
+        if spec.round != .hitscan { effects.connect(view) }
         rig.connect(view, weapon: spec.id, upgrades: gun.upgrades, room: room)
         audio.play(.slide)
         haptics.play(.slide)
@@ -779,35 +799,64 @@ final class GhostTrial: ObservableObject {
     // MARK: - Sparo
 
     private func shoot(_ match: inout GhostMatch) {
-        guard var ray = centerRay() else { return }
+        guard let ray = centerRay() else { return }
         let started = ContinuousClock.now
         let kind = match.arsenal.current.kind
         let spec = match.arsenal.current.spec
         audio.play(.weapon(kind))
         haptics.play(.weapon(kind))
         rig.fire(empty: match.arsenal.current.ammo == 0)
-        ray.direction = deviate(ray.direction, by: match.arsenal.deviation(aiming: draft.aiming) * (Float.pi / 180))
-        let cover = world?.cameraSurface(origin: ray.origin, direction: ray.direction, length: spec.range)
-        let hits = match.shoot(origin: ray.origin, direction: ray.direction, cover: cover)
+        let rays = match.arsenal.pattern(aiming: draft.aiming).map { angles -> (direction: SIMD3<Float>, cover: Float?) in
+            let direction = deviate(ray.direction, by: angles * (Float.pi / 180))
+            return (direction, world?.cameraSurface(origin: ray.origin, direction: direction, length: spec.range))
+        }
+        let cover = rays[0].cover
+        // Dove finisce un colpo che non prende nessuno.
+        let far = ray.origin + rays[0].direction * min(cover ?? 9, 12)
+        guard spec.round != .grenade else {
+            // Parte dalla canna verso il punto mirato; con un muro addosso, dagli occhi, o ci nascerebbe dentro.
+            let start = (cover ?? 9) > 0.9 ? rig.muzzlePosition ?? ray.origin : ray.origin
+            let way = far - start
+            match.launch(origin: start, direction: simd_length(way) > 0.1 ? simd_normalize(way) : ray.direction)
+            meter.add(shot: started.duration(to: .now))
+            return
+        }
+        var hits = match.volley(origin: ray.origin, rays: rays)
+        if spec.round == .arc, let first = hits.first {
+            hits += match.arc(from: first) { world?.clear($0, $1) ?? true }
+        }
+        mark(hits, from: ray.origin)
+        if let muzzle = rig.muzzlePosition {
+            if spec.round == .beam {
+                // Quello pesante passa oltre: il raggio si vede arrivare fino al muro.
+                let end = kind == .lxc ? far : hits.last?.point ?? far
+                effects.beam(origin: muzzle, direction: end - muzzle, distance: simd_distance(muzzle, end), weapon: kind)
+            } else if spec.round == .arc {
+                var from = muzzle
+                for end in hits.isEmpty ? [far] : hits.map(\.point) {
+                    effects.arc(from: from, to: end, weapon: kind)
+                    from = end
+                }
+            }
+        }
+        meter.add(shot: started.duration(to: .now))
+    }
+
+    /// Fori, cadute e segni sullo schermo di quel che si e' preso.
+    private func mark(_ hits: [GhostMatch.Hit], from origin: SIMD3<Float>) {
         for hit in hits {
-            let point = ray.origin + ray.direction * hit.distance
-            visuals[hit.slot].shot(at: point, direction: ray.direction)
+            let way = hit.point - origin
+            visuals[hit.slot].shot(at: hit.point, direction: simd_length(way) > 0.01 ? simd_normalize(way) : [0, 0, -1])
             if hit.killed {
                 visuals[hit.slot].die()
-                audio.play(.ghostDeath, at: point)
+                audio.play(.ghostDeath, at: hit.point)
                 haptics.play(.destroyed)
             }
         }
-        if let first = hits.first {
-            audio.confirmHit()
-            draft.hitSequence += 1
-            draft.hitWasHead = first.head
-        }
-        if spec.round == .beam, let muzzle = rig.muzzlePosition {
-            let end = ray.origin + ray.direction * (hits.last?.distance ?? cover ?? 8)
-            effects.beam(origin: muzzle, direction: end - muzzle, distance: simd_distance(muzzle, end), weapon: kind)
-        }
-        meter.add(shot: started.duration(to: .now))
+        guard !hits.isEmpty else { return }
+        audio.confirmHit()
+        draft.hitSequence += 1
+        draft.hitWasHead = hits.contains(where: \.head)
     }
 
     private func onTarget(_ match: GhostMatch) -> Bool {
@@ -842,6 +891,7 @@ final class GhostTrial: ObservableObject {
         let started = ContinuousClock.now
         defer { if draft.stage == .playing { meter.add(whole: started.duration(to: .now)) } }
         now += seconds
+        let busy = load.take()
         let tracking: Bool
         if let room {
             // A gioco fermo la visuale resta dov'era: chi appoggia il telefono non deve ritrovarsi girato.
@@ -866,7 +916,7 @@ final class GhostTrial: ObservableObject {
         }
         draft.tracking = tracking
         if draft.stage == .playing && draft.panel == nil {
-            meter.add(frame: seconds)
+            meter.add(frame: seconds, main: busy)
             if !virtual, sharpness.add(frame: seconds) { view.contentScaleFactor = sharpness.scale }
         }
         let steps = draft.panel != nil ? 0 : clock.advance(seconds: seconds, tracking: tracking)
@@ -928,6 +978,8 @@ final class GhostTrial: ObservableObject {
             }
             if gun.charge > 0 && !chargeAnnounced { audio.play(.charging) }
             chargeAnnounced = gun.charge > 0
+            if gun.spin > 0 && !spinning { audio.play(.spinup); haptics.play(.spinup) }
+            spinning = gun.spin > 0
         }
         let moved = ContinuousClock.now
 
@@ -949,7 +1001,8 @@ final class GhostTrial: ObservableObject {
             guard entered || away.contains(slot) else { continue }
             away.remove(slot)
             let origin = gates.firstIndex { $0.center == ghost.gate.center } ?? 0
-            var cloth = resting[origin].carried(to: ghost.pose)
+            let base = ghost.kind == .mini ? restingMini ?? resting[origin] : resting[origin]
+            var cloth = base.carried(to: ghost.pose.enlarged)
             cloth.desynchronize(Float(horde.serials[slot] * 3 + slot) * 2.3)
             visuals[slot].recast(cloth: cloth, gate: ghost.phase == .emerging ? ghost.gate : nil, floor: floor, kind: ghost.kind)
             visuals[slot].root.isEnabled = true
@@ -960,9 +1013,15 @@ final class GhostTrial: ObservableObject {
         clothSteps += steps
         let moving = visuals.indices.filter { slot in horde.slots[slot].map { $0.phase != .gone && !$0.remote } ?? false }
         let due = moving.filter { (clothSteps + $0) / 2 > (before + $0) / 2 }
-        var cloths = due.map { visuals[$0].cloth }
-        GhostCloth.stepAll(&cloths, dt: GhostCloth.tick, poses: due.compactMap { horde.slots[$0]?.pose }, floor: floor)
-        for (cloth, index) in zip(cloths, due) { visuals[index].replaceCloth(cloth) }
+        for group in [due.filter { $0 < GhostHorde.big }, due.filter { $0 >= GhostHorde.big }] {
+            let poses = group.compactMap { horde.slots[$0]?.pose }
+            guard let scale = poses.first?.scale else { continue }
+            let enlarged = poses.map(\.enlarged)
+            var cloths = group.map { visuals[$0].cloth }
+            if scale < 1 { for index in cloths.indices { cloths[index].lift(toward: enlarged[index]) } }
+            GhostCloth.stepAll(&cloths, dt: GhostCloth.tick, poses: enlarged, floor: floor / scale)
+            for (cloth, index) in zip(cloths, group) { visuals[index].replaceCloth(cloth) }
+        }
         let draped = ContinuousClock.now
 
         for slot in moving {
@@ -970,6 +1029,8 @@ final class GhostTrial: ObservableObject {
             visuals[slot].render(ghost: ghost, blend: Float((clothSteps + slot) % 2) * 0.5, elapsed: elapsed)
         }
         screamVisual?.show(match.screams)
+        throwVisual?.show(horde, grenades: match.grenades)
+        map.update(now: now, camera: camera, horde: horde, crates: crates.map(\.position))
         self.match = match
         if draft.stage == .playing {
             meter.add(movement: started.duration(to: moved), cloth: moved.duration(to: draped),
@@ -999,12 +1060,12 @@ final class GhostTrial: ObservableObject {
         for ghost in present {
             let local = toCamera * SIMD4<Float>(ghost.pose.world([0, 1.1, 0]), 1)
             let angle = atan2(local.x, -local.z)
-            let urgent = ghost.kind == .screamer && ghost.phase == .windingUp
+            let urgent = (ghost.kind == .screamer || ghost.casting) && ghost.phase == .windingUp
             // Chi e' in un'altra stanza si segnala solo se qui non c'e' nessuno.
             let distance = urgent ? 0 : hypot(local.x, local.z) + (ghost.remote ? 100 : 0)
             if abs(angle) > 0.5, distance < hidden?.distance ?? .infinity { hidden = (angle, distance) }
         }
-        draft.bearing = hidden.map { Double($0.angle) }
+        draft.bearing = hidden.map { $0.angle < 0 ? -1 : 1 }
         draft.onTarget = onTarget(match)
     }
 
@@ -1012,8 +1073,8 @@ final class GhostTrial: ObservableObject {
     /// Resta sullo stesso fantasma finche' non cade: cambiare a meta' falserebbe il conto dei colpi.
     private func aimForTest(_ horde: GhostHorde, player: SIMD3<Float>) {
         // Un urlatore passa davanti a tutti, e a stanza vuota si guarda la cassa: le schermate servono a vederli.
-        if let screamer = horde.slots.compactMap({ $0 }).first(where: { $0.alive && $0.kind == .screamer }) {
-            room?.aimForTest(at: screamer.pose.world([0, 0.95, 0]))
+        if let special = horde.slots.compactMap({ $0 }).first(where: { $0.alive && ($0.kind == .crimson || $0.kind == .screamer) }) {
+            room?.aimForTest(at: special.pose.world([0, 0.95, 0]))
             return
         }
         if horde.living == 0, let crate = crates.first {
@@ -1052,6 +1113,11 @@ final class GhostTrial: ObservableObject {
             finish()
             draft.message = "Ti hanno preso all’ondata \(match.wave)"
             rig.setVisible(false)
+        case .blast(let place, let hits):
+            audio.play(.explosion, at: place)
+            haptics.play(.explosion)
+            effects.blast(at: place)
+            mark(hits, from: place)
         case .ghost(let slot, let event):
             guard let ghost = match.horde.slots[slot] else { return }
             react(to: event, from: ghost, in: match)
@@ -1070,12 +1136,17 @@ final class GhostTrial: ObservableObject {
                 draft.message = "\(words) l’uno. Se alza le braccia, fai un passo indietro."
             }
         case .windup:
-            audio.play(ghost.kind == .screamer ? .ghostInhale : .ghostAttack, at: point)
+            audio.play(ghost.kind == .screamer || ghost.casting ? .ghostInhale : .ghostAttack, at: point)
+            if ghost.casting && draft.stage == .playing {
+                draft.message = "Fantasma rosso! Lancia i fantasmini: guarda i cerchi a terra."
+            }
             if ghost.kind == .screamer && draft.stage == .playing {
                 draft.message = "Urlatore! Spostati di lato o riparati dietro un mobile."
             }
         case .scream:
             audio.play(.ghostScream, at: point)
+        case .cast:
+            audio.play(.ghostAttack, at: point)
         case .slap:
             guard draft.stage == .playing else { return }
             audio.play(.ghostSlap, at: point)
@@ -1205,7 +1276,8 @@ final class GhostTrial: ObservableObject {
             draft.ammo = gun.ammo
             draft.magazine = gun.spec.magazineCapacity
             draft.reserve = gun.reserve
-            draft.reload = (gun.reloadProgress * 20).rounded() / 20
+            // Conta solo se si sta ricaricando: a passi piu' fini SwiftUI ridisegnerebbe per niente.
+            draft.reload = gun.reloading ? 1 : 0
             draft.charge = (gun.charge * 10).rounded() / 10
             draft.health = Int(match.health.value.rounded(.up))
             draft.kills = match.kills
@@ -1214,8 +1286,6 @@ final class GhostTrial: ObservableObject {
             draft.remaining = match.horde.remaining
             draft.countdown = match.phase == .pause ? Int(match.countdown.rounded(.up)) : nil
         }
-        // Un grado alla volta: SwiftUI non deve ridisegnare a ogni fotogramma.
-        if let bearing = draft.bearing { draft.bearing = (bearing * 57).rounded() / 57 }
         if draft != state { state = draft }
     }
 }

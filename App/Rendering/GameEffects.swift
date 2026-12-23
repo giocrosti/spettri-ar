@@ -65,7 +65,7 @@ final class GameEffects {
         _ = enemySparks
         _ = hitSparks
         _ = explosionSparks
-        beams = (0..<16).map { _ in BeamSlot(view: view, pulseMesh: pulseMesh) }
+        beams = (0..<20).map { _ in BeamSlot(view: view, pulseMesh: pulseMesh) }
         bursts = (0..<16).map { _ in BurstSlot(view: view, pulseMesh: pulseMesh, waveMesh: waveMesh) }
         debris = DebrisPool(view: view)
     }
@@ -81,7 +81,7 @@ final class GameEffects {
         let style: Int
         switch weapon {
         case .some(.lx1): style = 0
-        case .some(.smg9), .some(.pdw57): style = 1
+        case .some(.smg9), .some(.pdw57), .some(.tz9): style = 1
         case .some(.lxc): style = 2
         case .some: style = 3
         case nil: style = 4
@@ -89,8 +89,35 @@ final class GameEffects {
         let slot = beams[nextBeam]
         nextBeam = (nextBeam + 1) % beams.count
         slot.show(center: (origin + end) * 0.5, axis: axis, length: distance,
-                  radius: weapon == .lxc ? 0.018 : 0.010,
-                  style: beamStyles[style], halo: !reduced && tuning.particleLimit > 0, duration: 0.085)
+                  radius: weapon == .lxc ? 0.030 : weapon == .tz9 ? 0.007 : 0.010,
+                  style: beamStyles[style], halo: !reduced && tuning.particleLimit > 0, duration: weapon == .lxc ? 0.16 : 0.085)
+    }
+
+    /// Una scarica: tratti spezzati, perche' un segmento dritto sembrerebbe un laser.
+    func arc(from start: SIMD3<Float>, to end: SIMD3<Float>, weapon: WeaponKind) {
+        let way = end - start
+        let length = simd_length(way)
+        guard length.isFinite, length > 0.05 else { return }
+        let axis = way / length
+        let side = simd_normalize(simd_cross(axis, abs(axis.y) > 0.9 ? [1, 0, 0] : [0, 1, 0]))
+        let rise = simd_cross(side, axis)
+        var previous = start
+        for step in 1...4 {
+            let spread: Float = step == 4 ? 0 : min(0.12, length * 0.09)
+            let next = start + way * (Float(step) / 4) + side * Float.random(in: -spread...spread) + rise * Float.random(in: -spread...spread)
+            beam(origin: previous, direction: next - previous, distance: simd_distance(previous, next), weapon: weapon)
+            previous = next
+        }
+    }
+
+    /// Lo scoppio di una granata: lo stesso lampo delle esplosioni, molto piu' largo.
+    func blast(at point: SIMD3<Float>) {
+        guard let view, !bursts.isEmpty else { return }
+        let slot = bursts[nextBurst]
+        nextBurst = (nextBurst + 1) % bursts.count
+        slot.show(at: point, camera: view.cameraTransform.translation, count: reduced ? 0 : 24, destroyed: true,
+                  template: explosionSparks, wave: true, flashDuration: 0.2, size: 3.2)
+        if !reduced { debris?.scatter(at: point, count: 6) }
     }
 
     func impact(at point: SIMD3<Float>, destroyed: Bool = false, blocked: Bool = false) {
@@ -238,14 +265,14 @@ private final class BurstSlot {
     }
 
     func show(at point: SIMD3<Float>, camera: SIMD3<Float>, count: Int, destroyed: Bool,
-              template: ParticleEmitterComponent, wave showWave: Bool, flashDuration: Double) {
+              template: ParticleEmitterComponent, wave showWave: Bool, flashDuration: Double, size: Float = 1) {
         hide()
         let current = generation
         root.position = point
         anchor.isEnabled = true
         ParticleVisuals.burst(template, count: count, on: particles)
         flash.isEnabled = true
-        let radius: Float = destroyed ? 0.16 : 0.065
+        let radius: Float = (destroyed ? 0.16 : 0.065) * size
         flash.scale = SIMD3(repeating: radius)
         flash.move(to: Transform(scale: SIMD3(repeating: 0.001)), relativeTo: root,
                    duration: destroyed ? 0.16 : flashDuration, timingFunction: .easeOut)
@@ -256,7 +283,7 @@ private final class BurstSlot {
             let rotation = simd_quatf(from: SIMD3(0, 0, 1), to: axis)
             wave.transform = Transform(scale: SIMD3(repeating: 0.12), rotation: rotation, translation: .zero)
             wave.components.set(OpacityComponent(opacity: 1))
-            wave.move(to: Transform(scale: SIMD3(repeating: 0.62), rotation: rotation, translation: .zero),
+            wave.move(to: Transform(scale: SIMD3(repeating: 0.62 * size), rotation: rotation, translation: .zero),
                       relativeTo: root, duration: 0.35, timingFunction: .easeOut)
         }
         Task { [weak self] in

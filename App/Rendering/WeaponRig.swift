@@ -323,6 +323,18 @@ private struct WeaponProfile {
             self = Self(muzzle: [0,0,-0.152], magazine: [0,-0.115,0.040], trigger: [0,-0.029,-0.017], ejection: [0.020,0.012,-0.013], width: 0.059, actionTravel: 0.012, sightHeight: 0.023, longGun: false, tint: .cyan, finish: UIColor(white: 0.33, alpha: 1))
         case .lxc:
             self = Self(muzzle: [0,-0.016,-0.487], magazine: [0,-0.060,-0.080], trigger: [0,-0.027,0.048], ejection: [0.030,0,-0.030], width: 0.052, actionTravel: 0.018, sightHeight: 0.076, longGun: true, tint: .systemOrange, finish: UIColor(white: 0.41, alpha: 1))
+        case .sg12:
+            self = Self(muzzle: [0,0.02,-0.62], magazine: [0,-0.03,-0.10], trigger: [0,-0.03,0.03], ejection: [0.022,0.03,-0.05], width: 0.05, actionTravel: 0.07, sightHeight: 0.05, longGun: true, tint: white, finish: graphite)
+        case .sr8:
+            self = Self(muzzle: [0,0.02,-0.70], magazine: [0,-0.04,-0.08], trigger: [0,-0.03,0.03], ejection: [0.022,0.03,-0.05], width: 0.055, actionTravel: 0.06, sightHeight: 0.09, longGun: true, tint: white, finish: graphite)
+        case .mg5:
+            self = Self(muzzle: [0,0.02,-0.60], magazine: [0,-0.04,-0.08], trigger: [0,-0.03,0.03], ejection: [0.022,0.03,-0.05], width: 0.06, actionTravel: 0.05, sightHeight: 0.09, longGun: true, tint: white, finish: graphite)
+        case .gl40:
+            self = Self(muzzle: [0,0.02,-0.35], magazine: [0,-0.03,-0.08], trigger: [0,-0.03,0.03], ejection: [0.022,0.03,-0.05], width: 0.06, actionTravel: 0.03, sightHeight: 0.09, longGun: true, tint: white, finish: graphite)
+        case .tz9:
+            self = Self(muzzle: [0,0.02,-0.45], magazine: [0,-0.03,-0.08], trigger: [0,-0.03,0.03], ejection: [0.022,0.03,-0.05], width: 0.06, actionTravel: 0.01, sightHeight: 0.09, longGun: true, tint: .cyan, finish: graphite)
+        case .vx6:
+            self = Self(muzzle: [0,-0.02,-0.55], magazine: [0,-0.05,-0.05], trigger: [0,-0.03,0.03], ejection: [0.03,0,-0.05], width: 0.09, actionTravel: 0, sightHeight: 0.12, longGun: true, tint: white, finish: graphite)
         }
     }
 

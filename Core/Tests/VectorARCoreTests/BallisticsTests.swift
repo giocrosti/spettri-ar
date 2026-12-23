@@ -85,7 +85,7 @@ final class BallisticsTests: XCTestCase {
     }
 
     func testDispersionBuildsAtActualAutomaticCadence() {
-        for kind in WeaponKind.allCases where kind.primary {
+        for kind in WeaponKind.classic where kind.primary {
             let gun = kind.configuration
             var pattern = Ballistics.Pattern()
             XCTAssertEqual(pattern.shot(spec: gun, aiming: false, limit: 10), .zero)

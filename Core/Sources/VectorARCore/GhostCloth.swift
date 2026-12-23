@@ -10,6 +10,8 @@ public struct GhostPose: Sendable, Equatable {
     public var lean: Float
     public var leftHand: SIMD3<Float>
     public var rightHand: SIMD3<Float>
+    /// Uno per tutti, meno per i fantasmini.
+    public var scale: Float = 1
 
     public init(position: SIMD3<Float> = .zero, yaw: Float = 0, lean: Float = 0,
                 leftHand: SIMD3<Float> = [-0.30, 0.95, 0.20],
@@ -30,7 +32,16 @@ public struct GhostPose: Sendable, Equatable {
         let z: Float = local.z * leanCos + height * leanSin
         let x: Float = local.x * yawCos + z * yawSin
         let depth: Float = z * yawCos - local.x * yawSin
-        return position + SIMD3<Float>(x, y, depth)
+        return position + SIMD3<Float>(x, y, depth) * scale
+    }
+
+    /// La stessa posa in un mondo ingrandito, dove il fantasmino e' alto come gli altri: cosi' la
+    /// stoffa ha una taglia sola, e a rimpicciolirla ci pensa chi disegna.
+    public var enlarged: GhostPose {
+        var pose = self
+        pose.position /= scale
+        pose.scale = 1
+        return pose
     }
 }
 
@@ -277,6 +288,19 @@ public struct GhostCloth: Sendable {
                 sheets[index].step(dt, pose: poses[index], floor: floor)
             }
         }
+    }
+
+    /// Porta il lenzuolo di peso per gran parte del tragitto, prima del passo. Nel suo mondo
+    /// ingrandito un fantasmino va piu' svelto di quanto la stoffa regga: resterebbe indietro.
+    /// Le forme gia' mostrate non si toccano, o il movimento andrebbe a scatti.
+    public mutating func lift(toward next: GhostPose, share: Float = 0.8) {
+        let offset = (next.position - pose.position) * share
+        for k in simulated.indices {
+            simulated[k] += offset
+            previous[k] += offset
+        }
+        pose.position += offset
+        body = Self.capsules(pose)
     }
 
     /// Lo stesso lenzuolo, in quiete, spostato di peso su un'altra posa: serve a chi compare

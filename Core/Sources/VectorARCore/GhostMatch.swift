@@ -9,13 +9,17 @@ public struct GhostMatch: Sendable {
         case waveStarted(Int)
         case waveCleared(Int, bonus: Int)
         case screamHit
+        /// Una granata scoppiata, coi fantasmi presi.
+        case blast(at: SIMD3<Float>, hits: [Hit])
         case lost
     }
     public struct Hit: Sendable, Equatable {
         public let slot: Int
-        public let distance: Float
+        public let point: SIMD3<Float>
         public let head: Bool
         public let killed: Bool
+        /// Preso dalla scarica che salta, non dal colpo.
+        public var chained = false
     }
 
     public static let firstPause: Float = 4
@@ -36,6 +40,8 @@ public struct GhostMatch: Sendable {
     public var arsenal = Arsenal()
     /// Per le prove automatiche, che su una macchina lenta morirebbero prima di sparare.
     public var harmless = false
+    public private(set) var grenades: [Grenade] = []
+    private var grenadeCount = 0
     private var screamCount = 0
     private let interval: Float
 
@@ -100,6 +106,7 @@ public struct GhostMatch: Sendable {
             }
         }
         screams = flying
+        events += explode(dt, reach: reach)
 
         if health.dead && phase != .lost {
             phase = .lost
@@ -137,24 +144,106 @@ public struct GhostMatch: Sendable {
     public mutating func shoot(origin: SIMD3<Float>, direction: SIMD3<Float>, cover: Float?) -> [Hit] {
         guard phase != .lost else { return [] }
         let spec = arsenal.current.spec
+        var paid: Set<Int> = []
+        return shoot(origin: origin, direction: direction, cover: cover, spec: spec, paid: &paid)
+    }
+
+    /// Tutti i pallini di un colpo solo: ogni fantasma paga una volta, o una fucilata varrebbe otto colpi.
+    public mutating func volley(origin: SIMD3<Float>, rays: [(direction: SIMD3<Float>, cover: Float?)]) -> [Hit] {
+        guard phase != .lost else { return [] }
+        let spec = arsenal.current.spec
+        var paid: Set<Int> = []
+        return rays.flatMap { shoot(origin: origin, direction: $0.direction, cover: $0.cover, spec: spec, paid: &paid) }
+    }
+
+    private mutating func shoot(origin: SIMD3<Float>, direction: SIMD3<Float>, cover: Float?, spec: WeaponSpec,
+                                paid: inout Set<Int>) -> [Hit] {
         var hits: [Hit] = []
-        for target in horde.intersections(origin: origin, direction: direction, range: spec.range).prefix(max(1, spec.penetration)) {
+        for target in horde.intersections(origin: origin, direction: direction, range: spec.range, girth: spec.girth)
+            .prefix(max(1, spec.penetration)) {
             // Piccola tolleranza: la mesh del LiDAR sborda di qualche centimetro.
             if let cover, cover < target.distance - 0.12 { break }
             let damage = spec.damage * spec.damageMultiplier(at: target.distance) * (target.head ? arsenal.current.headBonus : 1)
-            let screamer = horde.slots[target.slot]?.kind == .screamer
-            let killed = horde.hit(target.slot, damage: damage, head: target.head)
-            money += 10
-            if killed {
-                kills += 1
-                money += 60 + (target.head ? 40 : 0) + (screamer ? 25 : 0)
-            }
-            hits.append(Hit(slot: target.slot, distance: target.distance, head: target.head, killed: killed))
+            hits.append(strike(target.slot, damage: damage, at: origin + direction * target.distance, head: target.head, paid: &paid))
         }
         return hits
     }
 
-    public mutating func buy(_ kind: WeaponKind) -> Arsenal.Purchase { arsenal.buy(kind, money: &money) }
+    /// La scarica salta dal fantasma colpito ai piu' vicini, un po' piu' debole a ogni salto.
+    /// `clear` risponde se fra due punti non c'e' un muro.
+    public mutating func arc(from first: Hit, clear: (SIMD3<Float>, SIMD3<Float>) -> Bool = { _, _ in true }) -> [Hit] {
+        guard phase != .lost else { return [] }
+        let spec = arsenal.current.spec
+        var struck: Set<Int> = [first.slot]
+        var paid = struck
+        var hits: [Hit] = []
+        var from = first.point
+        var damage = spec.damage
+        for _ in 0..<spec.jumps {
+            guard let next = horde.around(from, radius: 2.8).first(where: { !struck.contains($0.slot) && clear(from, $0.point) }) else { break }
+            struck.insert(next.slot)
+            damage *= 0.8
+            var hit = strike(next.slot, damage: damage, at: next.point, head: false, paid: &paid)
+            hit.chained = true
+            hits.append(hit)
+            from = next.point
+        }
+        return hits
+    }
+
+    public mutating func launch(origin: SIMD3<Float>, direction: SIMD3<Float>) {
+        guard phase != .lost else { return }
+        grenades.append(Grenade(id: grenadeCount, origin: origin, direction: direction))
+        grenadeCount += 1
+    }
+
+    private mutating func explode(_ dt: Float, reach: (SIMD3<Float>, SIMD3<Float>, Float) -> Float) -> [Event] {
+        guard !grenades.isEmpty else { return [] }
+        // Chi cambia arma con la granata in aria non deve cambiarle il danno.
+        guard let spec = arsenal.weapons.first(where: { $0.kind == .gl40 })?.spec else { grenades = []; return [] }
+        var events: [Event] = []
+        var flying: [Grenade] = []
+        for var grenade in grenades {
+            let current = horde
+            guard let place = grenade.update(dt, reach: reach, touch: { origin, direction, length in
+                current.intersections(origin: origin, direction: direction, range: length, girth: 0.05).first?.distance
+            }) else { flying.append(grenade); continue }
+            var paid: Set<Int> = []
+            var hits: [Hit] = []
+            for target in horde.around(place, radius: spec.blastRadius) {
+                let way = target.point - place
+                let length = simd_length(way)
+                // Un muro ferma lo scoppio; un palmo di margine per chi sta appoggiato a qualcosa.
+                if length > 0.3, reach(place, way / length, length) < length - 0.25 { continue }
+                hits.append(strike(target.slot, damage: spec.damage * (1 - 0.65 * target.distance / spec.blastRadius),
+                                   at: target.point, head: false, paid: &paid))
+            }
+            events.append(.blast(at: place, hits: hits))
+        }
+        grenades = flying
+        return events
+    }
+
+    private mutating func strike(_ slot: Int, damage: Float, at point: SIMD3<Float>, head: Bool, paid: inout Set<Int>) -> Hit {
+        let kind = horde.slots[slot]?.kind ?? .shroud
+        let killed = horde.hit(slot, damage: damage, head: head)
+        // I fantasmini rendono poco: a prezzo pieno converrebbe lasciar vivo il rosso e raccogliere.
+        if paid.insert(slot).inserted { money += kind == .mini ? 2 : 10 }
+        if killed {
+            kills += 1
+            switch kind {
+            case .shroud: money += 60 + (head ? 40 : 0)
+            case .screamer: money += 85 + (head ? 40 : 0)
+            case .crimson: money += 200 + (head ? 40 : 0)
+            case .mini: money += 10
+            }
+        }
+        return Hit(slot: slot, point: point, head: head, killed: killed)
+    }
+
+    public mutating func buy(_ kind: WeaponKind, dropping: WeaponKind? = nil) -> Arsenal.Purchase {
+        arsenal.buy(kind, dropping: dropping, money: &money)
+    }
 
     public mutating func upgrade(_ kind: WeaponKind, with upgrade: WeaponUpgrade) -> Arsenal.Purchase {
         arsenal.upgrade(kind, with: upgrade, money: &money)

@@ -55,6 +55,8 @@ struct ArmoryView: View {
     let shop: Bool
     @State private var chosen: WeaponKind?
     @State private var pending: Pending?
+    /// Quella da lasciare per far posto alla nuova.
+    @State private var dropping: WeaponKind?
     private let ice = Color(red: 0.72, green: 0.90, blue: 1)
 
     private var state: GhostTrialState { trial.state }
@@ -62,10 +64,11 @@ struct ArmoryView: View {
     private var kind: WeaponKind { chosen ?? state.weapon }
     private var owned: Bool { state.owned.contains(kind) }
     private var mounted: Set<WeaponUpgrade> { state.upgrades[kind] ?? [] }
-    /// L'arma che se ne va comprandone un'altra a zaino pieno: la pistola di partenza non si tocca.
-    private var replaced: WeaponKind? {
-        state.owned.count > Arsenal.bought ? (state.weapon == .p9 ? state.owned[1] : state.weapon) : nil
-    }
+    /// A zaino pieno, le armi fra cui scegliere quale lasciare: la pistola di partenza non si tocca.
+    private var droppable: [WeaponKind] { state.owned.count > Arsenal.bought ? state.owned.filter { $0 != .p9 } : [] }
+    private func refund(_ kind: WeaponKind) -> Int { GhostShop.refund(kind, upgrades: state.upgrades[kind] ?? []) }
+    /// Quanto si puo' spendere per un'arma nuova, contando il rimborso migliore.
+    private var budget: Int { state.money + (droppable.map(refund).max() ?? 0) }
 
     var body: some View {
         ZStack {
@@ -91,6 +94,9 @@ struct ArmoryView: View {
     /// Un riquadro nostro e non un avviso di sistema: quello stona col gioco.
     private func confirmation(_ item: Pending) -> some View {
         let cost = price(of: item)
+        let choosing: Bool = if case .weapon = item { !droppable.isEmpty } else { false }
+        let back = choosing ? dropping.map(refund) ?? 0 : 0
+        let left = state.money + back - cost
         return ZStack {
             // Toccare fuori vale come No: e' la scelta che non costa niente.
             Color.black.opacity(0.72).ignoresSafeArea()
@@ -98,21 +104,43 @@ struct ArmoryView: View {
             VStack(spacing: 12) {
                 Text(question(item)).font(.title3.weight(.bold)).multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
-                Text("Costa \(cost) € · te ne restano \(state.money - cost) €")
-                    .font(.subheadline.monospacedDigit()).foregroundStyle(.yellow)
-                if case .weapon = item, let replaced {
-                    Text("Prende il posto di \(replaced.label), pezzi compresi").font(.footnote).foregroundStyle(.orange)
-                        .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+                if choosing {
+                    Text("Lo zaino è pieno: quale lasci?").font(.subheadline.weight(.semibold)).foregroundStyle(.orange)
+                    HStack(spacing: 10) { ForEach(droppable, id: \.self) { kind in leave(kind, enough: state.money + refund(kind) >= cost) } }
                 }
+                Text(choosing && dropping == nil ? "Costa \(cost) € meno il rimborso"
+                     : back > 0 ? "Costa \(cost) € · rimborso \(back) € · te ne restano \(left) €"
+                     : "Costa \(cost) € · te ne restano \(left) €")
+                    .font(.subheadline.monospacedDigit()).foregroundStyle(.yellow)
                 HStack(spacing: 12) {
                     answer("No", id: "purchase.no", highlighted: false) { pending = nil }
                     answer("Sì", id: "purchase.yes", highlighted: true) { confirm(item) }
+                        .disabled(choosing && dropping == nil).opacity(choosing && dropping == nil ? 0.4 : 1)
                 }
             }
-            .padding(20).frame(width: 380)
+            .padding(choosing ? 14 : 20).frame(width: choosing ? 440 : 380)
             .background(Color(red: 0.10, green: 0.13, blue: 0.17), in: RoundedRectangle(cornerRadius: 14))
             .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(ice.opacity(0.5), lineWidth: 1.5))
         }
+    }
+
+    private func leave(_ item: WeaponKind, enough: Bool) -> some View {
+        Button { dropping = item } label: {
+            VStack(spacing: 2) {
+                WeaponArt(kind: item, upgrades: state.upgrades[item] ?? []).frame(height: 62)
+                Text(item.label).font(.caption.weight(.bold)).lineLimit(1).minimumScaleFactor(0.7)
+                Text(enough ? "Rimborso \(refund(item)) €" : "Rimborso \(refund(item)) €: non basta")
+                    .font(.caption2.monospacedDigit()).foregroundStyle(enough ? Color.yellow : Color.white.opacity(0.6))
+                    .lineLimit(1).minimumScaleFactor(0.7)
+            }
+            .padding(8).frame(maxWidth: .infinity)
+            .background(.white.opacity(dropping == item ? 0.18 : 0.07), in: RoundedRectangle(cornerRadius: 10))
+            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(dropping == item ? ice : .clear, lineWidth: 2))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(SteadyButtonStyle()).disabled(!enough).opacity(enough ? 1 : 0.5)
+        .accessibilityIdentifier("drop.\(item.rawValue)").accessibilityLabel("Lascia \(item.label)")
+        .accessibilityValue(dropping == item ? "scelta" : "")
     }
 
     private func answer(_ title: String, id: String, highlighted: Bool, perform: @escaping () -> Void) -> some View {
@@ -143,7 +171,8 @@ struct ArmoryView: View {
     private func confirm(_ item: Pending) {
         pending = nil
         switch item {
-        case .weapon(let weapon), .refill(let weapon): trial.buy(weapon)
+        case .weapon(let weapon): trial.buy(weapon, dropping: droppable.isEmpty ? nil : dropping)
+        case .refill(let weapon): trial.buy(weapon)
         case .upgrade(let weapon, let upgrade): trial.upgrade(weapon, with: upgrade)
         }
     }
@@ -269,11 +298,14 @@ struct ArmoryView: View {
         if !owned {
             let price = GhostShop.price(kind)
             VStack(spacing: 3) {
-                if let replaced {
-                    Text("Prende il posto di \(replaced.label), pezzi compresi").font(.caption2).foregroundStyle(.orange)
+                if !droppable.isEmpty {
+                    Text("Zaino pieno: sceglierai quale lasciare").font(.caption2).foregroundStyle(.orange)
                         .lineLimit(1).minimumScaleFactor(0.7)
                 }
-                button("Compra · \(price) €", id: "shop.buy", enabled: state.money >= price) { pending = .weapon(kind) }
+                button("Compra · \(price) €", id: "shop.buy", enabled: budget >= price) {
+                    dropping = nil
+                    pending = .weapon(kind)
+                }
             }
         } else {
             HStack(spacing: 8) {

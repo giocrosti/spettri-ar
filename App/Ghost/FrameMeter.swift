@@ -19,8 +19,11 @@ struct FrameMeter {
     private var whole = 0.0
     private var wholes = 0
     private var worst = 0.0
+    private var main = 0.0
 
-    mutating func add(frame seconds: Double) {
+    /// `main` e' quanto ha lavorato il filo principale, nostro o di sistema.
+    mutating func add(frame seconds: Double, main busy: Duration) {
+        main += busy / .milliseconds(1)
         frames += 1
         total += seconds
         sinceShot += seconds
@@ -62,7 +65,43 @@ struct FrameMeter {
         return "\(rate) fps · scatti \(slow * 100 / frames)% (\(afterShot)% dopo uno sparo) · ms: movimento "
             + "\(number(movement / count)), stoffa \(number(cloth / count)), disegno \(number(drawing / count)), "
             + "sparo \(number(shooting / Double(max(1, shots)))) max \(number(worstShot)), "
+            + "principale \(number(main / Double(frames))), "
             + "tutto \(number(whole / Double(max(1, wholes)))) max \(number(worst))"
+    }
+}
+
+/// Quanto lavora il filo principale fra un'attesa e l'altra. Se e' poco e gli scatti restano, il
+/// limite e' la scheda grafica: le due cose si curano in modo opposto.
+@MainActor
+final class MainLoad {
+    private var observer: CFRunLoopObserver?
+    private var woke = ContinuousClock.now
+    private var busy = Duration.zero
+
+    func start() {
+        guard observer == nil else { return }
+        let moments = CFRunLoopActivity([.afterWaiting, .beforeWaiting]).rawValue
+        // Per ultimo, o resterebbe fuori il disegno dell'interfaccia.
+        let created = CFRunLoopObserverCreateWithHandler(nil, moments, true, CFIndex.max) { [weak self] _, moment in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                if moment == .afterWaiting { self.woke = .now } else { self.busy += self.woke.duration(to: .now) }
+            }
+        }
+        CFRunLoopAddObserver(CFRunLoopGetMain(), created, .commonModes)
+        observer = created
+        woke = .now
+    }
+
+    func stop() {
+        if let observer { CFRunLoopObserverInvalidate(observer) }
+        observer = nil
+    }
+
+    /// Il lavoro dall'ultima domanda.
+    func take() -> Duration {
+        defer { busy = .zero }
+        return busy
     }
 }
 

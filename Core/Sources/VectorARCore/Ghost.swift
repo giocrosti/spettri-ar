@@ -43,8 +43,9 @@ public struct GhostGate: Sendable, Equatable, Codable {
     public func side(of point: SIMD3<Float>) -> Float { simd_dot(point - center, normal) }
 }
 
-/// Il lenzuolo comune colpisce da vicino; l'urlatore resta lontano e urla.
-public enum GhostKind: Sendable, Equatable { case shroud, screamer }
+/// Il lenzuolo comune colpisce da vicino; l'urlatore resta lontano e urla; il rosso e' il piu'
+/// resistente e lancia i fantasmini, piccoli e svelti.
+public enum GhostKind: Sendable, Equatable, CaseIterable { case shroud, screamer, crimson, mini }
 
 public struct GhostTuning: Sendable {
     public var kind = GhostKind.shroud
@@ -65,11 +66,16 @@ public struct GhostTuning: Sendable {
     public var screamComfort: ClosedRange<Float> = 2.2...2.9
     public var screamWindup: Float = 0.9
     public var screamRecovery: Float = 2
+    /// Ogni quanto il rosso lancia, e da che distanze.
+    public var castInterval: Float = 8
+    public var castRange: ClosedRange<Float> = 1.1...7
+    public var castWindup: Float = 0.9
+    public var scale: Float = 1
     public init() {}
 }
 
 public enum GhostEvent: Sendable, Equatable {
-    case emerged, windup, slap(Float), missed, scream, gone
+    case emerged, windup, slap(Float), missed, scream, cast, gone
     /// Non c'e' modo di arrivare al giocatore senza passare un muro.
     case lost
 }
@@ -110,6 +116,13 @@ public struct Ghost: Sendable {
     public private(set) var remote = false
     private var unseen: Float = 0
     private var nextLook: Float = 0
+    /// Un fantasmino in volo: da dove, fin dove.
+    private var flight: (from: SIMD3<Float>, to: SIMD3<Float>)?
+    /// Sta caricando un lancio, non una manata.
+    public private(set) var casting = false
+    private var untilCast: Float
+
+    public static let flightTime: Float = 1.15
 
     /// Chi e' fuori vista si sbriga: attraversare mezza casa al passo lascerebbe vuota l'ondata.
     public static let remotePace: Float = 1.6
@@ -118,7 +131,8 @@ public struct Ghost: Sendable {
 
     public static let emergeDepth: Float = 0.65
     public static let waitingGap: Float = 0.6
-    private static let elbowRoom: Float = 1
+    private var elbowRoom: Float { kind == .mini ? 0.45 : 1 }
+    private var waitingGap: Float { kind == .mini ? 0.35 : Self.waitingGap }
 
     /// `offset` sfasa ondeggiamento e ricerca del percorso fra compagni di gruppo;
     /// `side` dice da che parte allargarsi quando un compagno e' vicino.
@@ -130,11 +144,32 @@ public struct Ghost: Sendable {
         self.tuning = tuning
         floor = gate.center.y
         health = tuning.health
+        // Il primo lancio arriva presto, o molti rossi cadrebbero senza averne fatto uno.
+        untilCast = tuning.castInterval * 0.3
         let start = gate.center - gate.normal * Self.emergeDepth
         ground = [start.x, start.z]
         milestone = ground
         pose = GhostPose(position: [start.x, floor + gate.sill + 0.02, start.z], yaw: atan2(gate.normal.x, gate.normal.z))
+        pose.scale = tuning.scale
     }
+
+    /// Un fantasmino lanciato: vola fino a `landing` e da li' si muove come gli altri.
+    public init(thrown from: SIMD3<Float>, landing: SIMD3<Float>, gate: GhostGate, tuning: GhostTuning,
+                offset: Float = 0, side: Float = 0) {
+        self.init(gate: gate, tuning: tuning, offset: offset, side: side)
+        flight = (from, landing)
+        ground = [from.x, from.z]
+        milestone = ground
+        pose.position = from
+        pose.yaw = atan2(landing.x - from.x, landing.z - from.z)
+    }
+
+    /// Dove sta per cadere, finche' e' in volo.
+    public var landing: SIMD3<Float>? { flight?.to }
+    /// Quanto manca all'atterraggio, da zero a uno.
+    public var falling: Float { flight == nil ? 1 : min(1, phaseTime / Self.flightTime) }
+    /// Il rosso e' pronto a lanciare: resta da vedere se c'e' posto.
+    public var readyToCast: Bool { kind == .crimson && phase == .hunting && untilCast <= 0 && !remote }
 
     public var alive: Bool { phase != .dying && phase != .gone }
     /// Zero a riposo, uno quando sta per colpire. Guida occhi, bocca e suono.
@@ -152,7 +187,7 @@ public struct Ghost: Sendable {
     }
 
     public var kind: GhostKind { tuning.kind }
-    private var windup: Float { kind == .screamer ? tuning.screamWindup : tuning.windup }
+    private var windup: Float { kind == .screamer ? tuning.screamWindup : casting ? tuning.castWindup : tuning.windup }
     /// Da dove esce l'urlo.
     public var mouth: SIMD3<Float> { pose.world([0, 1.5, 0.19]) }
 
@@ -162,7 +197,8 @@ public struct Ghost: Sendable {
     /// Senza `mayAttack` aspetta il suo turno un passo indietro; `others` sono i
     /// compagni da cui tenersi scostato. `wall` dice dove non si passa mai, neppure da fantasmi.
     public mutating func update(_ dt: Float, player: SIMD3<Float>, mayAttack: Bool = true, others: [SIMD2<Float>] = [],
-                                sight: Bool = true, wall: (SIMD2<Float>) -> Bool = { _ in false },
+                                sight: Bool = true, mayCast: Bool = false,
+                                wall: (SIMD2<Float>) -> Bool = { _ in false },
                                 guide: (SIMD2<Float>) -> SIMD2<Float>? = { _ in nil },
                                 blocked: (SIMD2<Float>) -> Bool) -> [GhostEvent] {
         guard dt.isFinite, dt > 0, phase != .gone else { return [] }
@@ -170,11 +206,26 @@ public struct Ghost: Sendable {
         phaseTime += dt
         age += dt
         flinch = max(0, flinch - dt * 3.2)
+        if kind == .crimson && phase != .emerging { untilCast -= dt }
         let target = SIMD2<Float>(player.x, player.z)
         let toPlayer = target - ground
         let distance = simd_length(toPlayer)
 
         switch phase {
+        case .emerging where flight != nil:
+            guard let flight else { break }
+            let t = falling
+            let flat = flight.from + (flight.to - flight.from) * t
+            ground = [flat.x, flat.z]
+            pose.position = flat + [0, 4 * 0.55 * t * (1 - t), 0]
+            if t >= 1 {
+                self.flight = nil
+                milestone = ground
+                bornAt = age
+                // Atterrato, si riprende un attimo: chi ha visto il segno a terra deve poter reagire.
+                enter(.recovering)
+                events.append(.emerged)
+            }
         case .emerging:
             let t = min(1, phaseTime / tuning.emergeDuration)
             let eased = t * t * (3 - 2 * t)
@@ -184,10 +235,15 @@ public struct Ghost: Sendable {
         case .hunting:
             let toward = distance > 0.001 ? toPlayer / distance : .zero
             let apart = separation(from: others, toward: toward) * (mayAttack ? 0.35 : 1)
-            let ring = tuning.attackDistance + Self.waitingGap
+            let ring = tuning.attackDistance + waitingGap
             var lost = false
             if remote {
                 lost = roam(dt, guide: guide)
+            } else if mayCast && sight && untilCast <= 0 && tuning.castRange.contains(distance) {
+                velocity = .zero
+                casting = true
+                enter(.windingUp)
+                events.append(.windup)
             } else if kind == .screamer {
                 if mayAttack && sight && distance <= tuning.screamRange {
                     velocity = .zero
@@ -215,10 +271,17 @@ public struct Ghost: Sendable {
             if phaseTime >= windup {
                 enter(.striking)
                 if kind == .screamer { events.append(.scream) }
+                if casting { events.append(.cast) }
             }
         case .striking:
             if kind == .screamer {
                 if phaseTime >= 0.4 { enter(.recovering) }
+            } else if casting {
+                if phaseTime >= 0.35 {
+                    casting = false
+                    untilCast = tuning.castInterval
+                    enter(.recovering)
+                }
             } else if phaseTime >= tuning.strike {
                 // Fare un passo indietro in tempo deve bastare a salvarsi.
                 let reached = distance <= tuning.slapReach && GhostPath.unwalled(ground, target, wall: wall)
@@ -241,7 +304,7 @@ public struct Ghost: Sendable {
     mutating func look(_ dt: Float, player: SIMD3<Float>, visible: (SIMD3<Float>) -> Bool,
                        guide: (SIMD2<Float>) -> SIMD2<Float>?) {
         nextLook -= dt
-        guard nextLook <= 0, alive else { return }
+        guard nextLook <= 0, alive, flight == nil else { return }
         nextLook = 0.2
         let distance = simd_distance(ground, SIMD2<Float>(player.x, player.z))
         var seen = distance < Self.vicinity || visible([ground.x, floor + 1.3, ground.y])
@@ -266,18 +329,26 @@ public struct Ghost: Sendable {
         // Sotto una raffica sta fermo per i colpi, non perche' e' incastrato.
         sinceMilestone = 0
         guard health == 0 else { return false }
+        flight = nil
+        casting = false
         enter(.dying)
         return true
     }
 
-    public func intersection(origin: SIMD3<Float>, direction: SIMD3<Float>, range: Float) -> (distance: Float, head: Bool)? {
+    /// `girth` allarga il corpo ma non la testa: un raggio grosso prende chi sfiora, non regala colpi in fronte.
+    public func intersection(origin: SIMD3<Float>, direction: SIMD3<Float>, range: Float,
+                             girth: Float = 0) -> (distance: Float, head: Bool)? {
         guard alive else { return nil }
+        // Alto mezzo metro, a misura vera un fantasmino sarebbe quasi impossibile da colpire.
+        let ease: Float = kind == .mini ? 1.5 : 1
         func ray(_ local: SIMD3<Float>, _ radius: Float) -> Float? {
             ArenaCollision.raySphere(origin: origin, direction: direction, center: pose.world(local),
-                                     radius: radius, maxDistance: range)
+                                     radius: radius * pose.scale * ease, maxDistance: range)
         }
-        let head = ray(GhostCloth.headCenter, 0.15)
-        let body = [Float(0.45), 0.65, 0.85, 1.05, 1.22].compactMap { ray([0, $0, 0], 0.23) }.min()
+        if girth > 0, let exact = intersection(origin: origin, direction: direction, range: range) { return exact }
+        let grown = girth / (pose.scale * ease)
+        let head = girth > 0 ? nil : ray(GhostCloth.headCenter, 0.15)
+        let body = [Float(0.45), 0.65, 0.85, 1.05, 1.22].compactMap { ray([0, $0, 0], 0.23 + grown) }.min()
         // Le sfere del busto arrivano fin sotto il mento: a parita' vince la testa.
         if let head, head <= (body ?? .infinity) + 0.10 { return (head, true) }
         return body.map { ($0, false) }
@@ -304,8 +375,8 @@ public struct Ghost: Sendable {
         for other in others {
             let away = ground - other
             let distance = simd_length(away)
-            guard distance < Self.elbowRoom, distance > 0.001 else { continue }
-            let closeness = 1 - distance / Self.elbowRoom
+            guard distance < elbowRoom, distance > 0.001 else { continue }
+            let closeness = 1 - distance / elbowRoom
             push += away / distance * closeness
             crowd += closeness
         }
@@ -436,6 +507,7 @@ public struct Ghost: Sendable {
         unreachable = 0
         nextPlan = age
         pose = GhostPose(position: [start.x, floor + next.sill + 0.02, start.z], yaw: atan2(next.normal.x, next.normal.z))
+        pose.scale = tuning.scale
         enter(.emerging)
     }
 
@@ -469,7 +541,9 @@ public struct Ghost: Sendable {
             turn = atan2(sin(turn), cos(turn))
             pose.yaw += min(2.4 * dt, max(-2.4 * dt, turn))
         }
-        var height = 0.02 + 0.035 * sin(age * 2)
+        // In volo l'altezza la decide la parabola.
+        guard flight == nil else { return }
+        var height = (0.02 + 0.035 * sin(age * 2)) * tuning.scale
         if phase == .emerging {
             height += gate.sill
         } else {

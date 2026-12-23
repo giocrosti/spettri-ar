@@ -99,6 +99,36 @@ final class HouseMapTests: XCTestCase {
         XCTAssertLessThan(plan.freeArea, 29)
     }
 
+    func testSketchFollowsTheHouseHoweverItIsTurned() throws {
+        let sketch = try XCTUnwrap(MapSketch(plan: FloorPlan(mesh: HouseSamples.sampleHouse(), floor: 0)))
+        XCTAssertGreaterThan(sketch.width, sketch.height)
+        XCTAssertEqual(sketch.marks.count, sketch.width * sketch.height)
+        func mark(_ point: SIMD3<Float>) -> MapSketch.Mark {
+            let place = sketch.place(point)
+            return sketch.marks[min(sketch.height - 1, Int(place.y * Float(sketch.height))) * sketch.width
+                                + min(sketch.width - 1, Int(place.x * Float(sketch.width)))]
+        }
+        XCTAssertEqual(mark([2, 1, 2]), .floor)
+        XCTAssertEqual(mark([6, 1, 2]), .floor)
+        XCTAssertEqual(mark([1.2, 1, 2.9]), .furniture)
+        XCTAssertNotEqual(mark([4, 1, 1]), .floor)
+        XCTAssertTrue(sketch.marks.contains(.wall))
+        XCTAssertEqual(sketch.heading([0, 0, -1]), 0, accuracy: 0.06)
+        XCTAssertEqual(sketch.heading([1, 0, 0]), .pi / 2, accuracy: 0.06)
+
+        // Il telefono parte girato a caso: la mappina deve venire dritta lo stesso.
+        let turn = simd_quatf(angle: 0.6, axis: [0, 1, 0])
+        let turned = HouseMesh(chunks: [HouseSamples.box([0, -0.1, 0], [8, 0, 3])].map { chunk in
+            (chunk.vertices.map { turn.act($0) }, chunk.indices)
+        })
+        let other = try XCTUnwrap(MapSketch(plan: FloorPlan(mesh: turned, floor: 0)))
+        XCTAssertEqual(Float(other.width) / Float(other.height), 8.9 / 3.9, accuracy: 0.35)
+        let ends = (other.place(turn.act([0.3, 0, 1.5])), other.place(turn.act([7.7, 0, 1.5])))
+        XCTAssertEqual(ends.0.y, ends.1.y, accuracy: 0.08)
+        XCTAssertGreaterThan(abs(ends.0.x - ends.1.x), 0.7)
+        XCTAssertNil(MapSketch(plan: FloorPlan(mesh: HouseMesh(chunks: []), floor: 0)))
+    }
+
     func testKnownLowWallTurnsFurnitureIntoWall() {
         let wall = FloorPlan.Wall(a: SIMD2<Float>(0.6, 2.9), b: SIMD2<Float>(1.8, 2.9))
         let plan = FloorPlan(mesh: HouseSamples.sampleHouse(), floor: 0, walls: [wall])

@@ -5,7 +5,7 @@ final class BalanceTests: XCTestCase {
     func testAllWeaponDronePairsAgainstActualDamage() throws {
         let expected: [WeaponKind: [Int]] = [.p9: [3,6,15,4], .smg9: [5,10,25,7], .ak762: [3,5,14,4]]
         let tuning = GameplayTuning()
-        for weapon in WeaponKind.allCases {
+        for weapon in WeaponKind.classic {
             for (index, kind) in DroneKind.allCases.enumerated() {
                 let label = "\(weapon.label) / \(kind.label)"
                 var rules = MatchRules(configuration: .init(mode: .training, difficulty: .normal, weapon: weapon))

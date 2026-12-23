@@ -51,6 +51,7 @@ final class GhostMatchTests: XCTestCase {
         var slappers: Set<Int> = []
         var screams = 0
         var closest = Float.infinity
+        // I fantasmini stanno piu' vicini, ma piccoli come sono non si toccano.
         for frame in 0..<(60 * 60) {
             for (slot, event) in horde.update(dt, player: player, blocked: { _ in false }) {
                 if case .slap = event { slappers.insert(slot) }
@@ -58,12 +59,14 @@ final class GhostMatchTests: XCTestCase {
             }
             let present = horde.slots.compactMap { $0 }.filter(\.alive)
             for ghost in present { used.insert(ghost.gate.center.x) }
-            XCTAssertLessThanOrEqual(present.count, rules.crowd)
+            XCTAssertLessThanOrEqual(present.filter { $0.kind != .mini }.count, rules.crowd)
+            XCTAssertLessThanOrEqual(present.filter { $0.kind == .mini }.count, GhostHorde.minis)
             XCTAssertLessThanOrEqual(present.filter { $0.kind == .shroud && $0.attacking }.count, rules.attackers)
             XCTAssertLessThanOrEqual(present.filter { $0.kind == .screamer && $0.attacking }.count, rules.screamersAtOnce)
             guard frame > 60 * 20 else { continue }
-            for (index, ghost) in present.enumerated() {
-                for other in present.dropFirst(index + 1) {
+            let grown = present.filter { $0.kind != .mini }
+            for (index, ghost) in grown.enumerated() {
+                for other in grown.dropFirst(index + 1) {
                     closest = min(closest, simd_distance(ghost.pose.position, other.pose.position))
                 }
             }
@@ -236,27 +239,41 @@ final class GhostMatchTests: XCTestCase {
 
     func testBuyingWeaponsAndAmmunition() {
         var arsenal = Arsenal()
-        var money = 400
+        var money = 700
         XCTAssertEqual(arsenal.buy(.m45, money: &money), .tooExpensive)
-        XCTAssertEqual(money, 400)
+        XCTAssertEqual(money, 700)
         money = 10_000
         XCTAssertEqual(arsenal.buy(.m45, money: &money), .bought)
-        XCTAssertEqual(money, 9_500)
+        XCTAssertEqual(money, 9_250)
         XCTAssertEqual(arsenal.current.kind, .m45)
         XCTAssertEqual(arsenal.buy(.m45, money: &money), .full)
         XCTAssertEqual(arsenal.buy(.ar556, money: &money), .bought)
-        // Terza arma: prende il posto di quella impugnata, mai della pistola.
-        XCTAssertEqual(arsenal.buy(.ak762, money: &money), .bought)
+        XCTAssertEqual(money, 6_550)
+        // Terza arma: bisogna dire quale lasciare, e la pistola di partenza non si lascia.
+        XCTAssertEqual(arsenal.buy(.ak762, money: &money), .needsRoom)
+        XCTAssertEqual(arsenal.buy(.ak762, dropping: .p9, money: &money), .needsRoom)
+        XCTAssertEqual(arsenal.buy(.ak762, dropping: .smg9, money: &money), .needsRoom)
+        XCTAssertEqual(money, 6_550)
+        XCTAssertEqual(arsenal.upgrade(.ar556, with: .quickMagazine, money: &money), .bought)
+        XCTAssertEqual(money, 6_550 - 1_350)
+        // Torna il 30% dell'arma e del suo pezzo, e vale gia' per pagare la nuova.
+        XCTAssertEqual(arsenal.buy(.ak762, dropping: .ar556, money: &money), .bought)
+        XCTAssertEqual(money, 6_550 - 1_350 + (2_700 + 1_350) * 3 / 10 - 3_300)
         XCTAssertEqual(arsenal.weapons.map(\.kind), [.p9, .m45, .ak762])
-        arsenal.next()
-        XCTAssertEqual(arsenal.current.kind, .p9)
-        XCTAssertEqual(arsenal.buy(.lx1, money: &money), .bought)
+        money = GhostShop.price(.lx1) - GhostShop.refund(.m45, upgrades: []) - 1
+        XCTAssertEqual(arsenal.buy(.lx1, dropping: .m45, money: &money), .tooExpensive)
+        money += 1
+        XCTAssertEqual(arsenal.buy(.lx1, dropping: .m45, money: &money), .bought)
+        XCTAssertEqual(money, 0)
         XCTAssertEqual(arsenal.weapons.map(\.kind), [.p9, .lx1, .ak762])
+        money = 10_000
         for _ in 0..<60 { _ = arsenal.update(dt, held: false) }
         XCTAssertEqual(arsenal.switching, 0)
         XCTAssertEqual(arsenal.update(dt, held: true), .fired)
         XCTAssertEqual(arsenal.buy(.lx1, money: &money), .refilled)
         XCTAssertTrue(GhostShop.stock.allSatisfy { GhostShop.price($0) > GhostShop.refillPrice($0) })
+        XCTAssertEqual(GhostShop.stock.map { GhostShop.price($0) }, GhostShop.stock.map { GhostShop.price($0) }.sorted())
+        XCTAssertEqual(Set(GhostShop.stock + [.p9]), Set(WeaponKind.allCases))
     }
 
     func testReloadIsThirtyPercentFasterThanTheCatalogue() {
@@ -286,6 +303,8 @@ final class GhostMatchTests: XCTestCase {
         var money = 100
         XCTAssertEqual(arsenal.upgrade(.p9, with: .rounds, money: &money), .tooExpensive)
         money = 20_000
+        // Un AK con tutti i pezzi costa quanto due volte e mezzo prima.
+        XCTAssertEqual(WeaponUpgrade.available(.ak762).reduce(3_300) { $0 + GhostShop.price($1, on: .ak762) }, 12_950, accuracy: 100)
         XCTAssertEqual(arsenal.upgrade(.ar556, with: .rounds, money: &money), .full)
         XCTAssertEqual(money, 20_000)
         XCTAssertEqual(arsenal.upgrade(.p9, with: .extendedMagazine, money: &money), .bought)

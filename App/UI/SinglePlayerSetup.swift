@@ -36,7 +36,7 @@ struct SinglePlayerSetup: View {
             }
             Section("Equipaggiamento") {
                 Picker("Arma", selection: $config.weapon) {
-                    ForEach(WeaponKind.allCases, id: \.self) { Text($0.label).tag($0) }
+                    ForEach(WeaponKind.classic, id: \.self) { Text($0.label).tag($0) }
                 }
             }
             Section {

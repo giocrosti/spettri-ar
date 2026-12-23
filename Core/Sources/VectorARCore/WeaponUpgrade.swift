@@ -8,18 +8,31 @@ public enum WeaponUpgrade: String, CaseIterable, Codable, Sendable {
     /// Quanto dura una ricarica rispetto ai tempi di catalogo, prima dei miglioramenti.
     public static let reloadPace: Float = 0.7
 
-    /// I laser non hanno dispersione: un calcio non cambierebbe niente, e non si vende.
-    public func fits(_ kind: WeaponKind) -> Bool { self != .stock || kind.configuration.round != .beam }
+    /// Chi non ha dispersione non se ne fa niente di un calcio. La minigun si tiene bassa e non si
+    /// mira, il fucile di precisione ha gia' la sua ottica, una granata non ha una testa da centrare.
+    public func fits(_ kind: WeaponKind) -> Bool {
+        switch self {
+        case .stock: kind.configuration.round == .hitscan
+        case .sight: ![.vx6, .sr8, .gl40].contains(kind)
+        case .quickMagazine, .extendedMagazine, .rounds: true
+        }
+    }
 
     public static func available(_ kind: WeaponKind) -> [Self] { allCases.filter { $0.fits(kind) } }
 
     public func title(_ kind: WeaponKind) -> String {
-        let laser = kind.configuration.round == .beam
+        let laser = kind.configuration.energy
         switch self {
         case .quickMagazine: return laser ? "Cella rapida" : "Caricatore rapido"
         case .extendedMagazine: return laser ? "Cella ampia" : "Caricatore ampio"
         case .sight: return "Mirino a punto rosso"
-        case .rounds: return laser ? "Raggio potenziato" : "Proiettili potenziati"
+        case .rounds:
+            switch kind.configuration.round {
+            case .beam: return "Raggio potenziato"
+            case .arc: return "Scarica potenziata"
+            case .grenade: return "Granate potenziate"
+            case .hitscan: return kind == .sg12 ? "Pallettoni" : "Proiettili potenziati"
+            }
         case .stock: return kind.configuration.category == .pistol ? "Impugnatura stabile" : "Calcio stabilizzato"
         }
     }
@@ -61,6 +74,15 @@ public extension WeaponKind {
         var spec = configuration
         spec.tacticalReload *= WeaponUpgrade.reloadPace
         spec.reloadDuration *= WeaponUpgrade.reloadPace
+        if self == .lxc {
+            // Contro i droni ne passa due. Qui un muro lo ferma, i fantasmi no: e' il suo mestiere.
+            spec.damage = 160
+            spec.minimumDamage = 160
+            spec.chargeDuration = 0.45
+            spec.magazineCapacity = 8
+            spec.penetrationCount = Float(GhostHorde.capacity)
+            spec.girth = 0.12
+        }
         // In ordine fisso, perche' il risultato non dipenda dall'insieme.
         for upgrade in WeaponUpgrade.allCases where upgrades.contains(upgrade) && upgrade.fits(self) {
             upgrade.apply(to: &spec)
@@ -81,15 +103,16 @@ public struct WeaponTrait: Sendable, Equatable, Identifiable {
         func bar(_ value: Float) -> Float { min(1, max(0.04, value)) }
         let precision = 1 - spec.dispersionDegrees / 3
         return [
-            // La radice tiene distinguibili le armi leggere accanto al laser pesante.
-            Self(name: "Danno", value: "\(Int(spec.damage.rounded()))", level: bar((spec.damage / 120).squareRoot())),
-            Self(name: "Cadenza", value: "\(Int(spec.rpm))/min", level: bar(spec.rpm / 900)),
+            // La radice tiene distinguibili le armi leggere accanto a quelle da un colpo solo.
+            Self(name: "Danno", value: spec.pellets > 1 ? "\(spec.pellets) × \(Int(spec.damage.rounded()))" : "\(Int(spec.damage.rounded()))",
+                 level: bar((spec.damage * Float(spec.pellets) / 290).squareRoot())),
+            Self(name: "Cadenza", value: "\(Int(spec.rpm))/min", level: bar(spec.rpm / 1200)),
             Self(name: "Precisione", value: "\(Int((bar(precision) * 100).rounded()))", level: bar(precision)),
-            Self(name: "Gittata", value: "\(Int(spec.range)) m", level: bar(spec.range / 45)),
-            Self(name: "Caricatore", value: "\(spec.magazineCapacity)", level: bar(Float(spec.magazineCapacity) / 70)),
+            Self(name: "Gittata", value: "\(Int(spec.range)) m", level: bar(spec.range / 60)),
+            Self(name: "Caricatore", value: "\(spec.magazineCapacity)", level: bar((Float(spec.magazineCapacity) / 280).squareRoot())),
             // Qui meno e' meglio: la barra piena e' la ricarica istantanea.
             Self(name: "Ricarica", value: String(format: "%.1f s", spec.reloadDuration).replacingOccurrences(of: ".", with: ","),
-                 level: bar(1 - spec.reloadDuration / 2.6))
+                 level: bar(1 - spec.reloadDuration / 5))
         ]
     }
 }

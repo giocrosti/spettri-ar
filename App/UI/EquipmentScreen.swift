@@ -15,7 +15,7 @@ struct EquipmentScreen: View {
 
     private func section(primary: Bool) -> some View {
         Section(primary ? "Primaria" : "Secondaria") {
-            ForEach(WeaponKind.allCases.filter { $0.primary == primary }, id: \.self) { kind in
+            ForEach(WeaponKind.classic.filter { $0.primary == primary }, id: \.self) { kind in
                 let spec = store.tuning.spec(kind)
                 let selected = kind == (primary ? preferences.primary : preferences.secondary)
                 Button { preferences.selectedWeapon = kind } label: {

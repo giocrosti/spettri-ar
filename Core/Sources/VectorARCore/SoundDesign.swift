@@ -5,6 +5,7 @@ public enum SoundCue: String, CaseIterable, Sendable {
     case confirmed, shieldImpact, shieldBreak
     case droneScout, droneSentinel, droneTitan, dronePhantom, musicTension
     case p9, m45, smg9, pdw57, ar556, ak762, lx1, lxc
+    case sg12, mg5, gl40, tz9, vx6, sr8, explosion, spinup
     case emptyClick, slide, casing
     case ghostMoan, ghostAttack, ghostSlap, ghostDeath, ghostInhale, ghostScream
 
@@ -18,12 +19,19 @@ public enum SoundCue: String, CaseIterable, Sendable {
         case .ak762: .ak762
         case .lx1: .lx1
         case .lxc: .lxc
+        case .sg12: .sg12
+        case .mg5: .mg5
+        case .gl40: .gl40
+        case .tz9: .tz9
+        case .vx6: .vx6
+        case .sr8: .sr8
         }
     }
 
     public var usesWeaponChannel: Bool {
         switch self {
         case .p9, .m45, .smg9, .pdw57, .ar556, .ak762, .lx1, .lxc,
+             .sg12, .mg5, .gl40, .tz9, .vx6, .sr8, .explosion, .spinup,
              .emptyClick, .slide, .casing, .reload, .charging: true
         default: false
         }
@@ -60,7 +68,11 @@ public enum SoundDesign {
         case .flux: profile = (0.095, 740, 330, 0.22, 4.5, 0.48)
         case .nova: profile = (0.42, 350, 65, 0.28, 4, 0.72)
         case .arc: profile = (0.24, 380, 110, 0.52, 4, 0.52)
-        case .p9, .m45, .smg9, .pdw57, .ar556, .ak762: return []
+        case .p9, .m45, .smg9, .pdw57, .ar556, .ak762, .sg12, .mg5, .vx6, .sr8: return []
+        case .gl40: profile = (0.28, 170, 55, 0.18, 4.5, 0.80)
+        case .tz9: profile = (0.34, 320, 90, 0.60, 2, 0.60)
+        case .explosion: profile = (1.2, 110, 30, 0.80, 4, 0.90)
+        case .spinup: profile = (0.70, 40, 420, 0.25, -0.75, 0.28)
         case .ghostMoan, .ghostAttack, .ghostDeath, .ghostInhale, .ghostScream: return []
         case .ghostSlap: profile = (0.24, 210, 60, 0.74, 5, 0.92)
         case .lx1: profile = (0.15, 2900, 420, 0.05, 4, 0.62)
@@ -110,6 +122,10 @@ public enum SoundDesign {
         case .pdw57: profile = (0.18, 188, 0.23, 0.88)
         case .ar556: profile = (0.25, 115, 0.50, 0.95)
         case .ak762: profile = (0.30, 78, 0.82, 0.72)
+        case .sg12: profile = (0.62, 62, 0.95, 0.70)
+        case .mg5: profile = (0.28, 70, 0.90, 0.80)
+        case .vx6: profile = (0.09, 160, 0.30, 0.90)
+        case .sr8: profile = (0.80, 66, 0.90, 1.0)
         default: return nil
         }
         let (duration, bass, body, crack) = profile
@@ -125,7 +141,13 @@ public enum SoundDesign {
             let pressure = sin(2 * .pi * bass * t) * body * exp(-t * 46)
             let tail = noise * 0.11 * exp(-t * 15)
             let actionTime = max(0, t - 0.042)
-            let action = t > 0.042 ? sin(2 * .pi * 1400 * actionTime) * 0.095 * exp(-actionTime * 180) : 0
+            var action = t > 0.042 ? sin(2 * .pi * 1400 * actionTime) * 0.095 * exp(-actionTime * 180) : 0
+            // La pompa: due scatti staccati dal boato, si devono sentire anche senza i campioni.
+            if cue == .sg12 {
+                for (start, pitch) in [(0.35, 900.0), (0.50, 1300.0)] where t > start {
+                    action += sin(2 * .pi * pitch * (t - start)) * 0.30 * exp(-(t - start) * 90)
+                }
+            }
             let envelope = min(1, t / 0.0007) * min(1, (duration - t) / 0.025)
             return Float(tanh((transient + pressure + tail + action) * envelope))
         }

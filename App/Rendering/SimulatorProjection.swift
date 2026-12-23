@@ -13,6 +13,8 @@ final class SimulatorProjection: UIView {
     static var hands: [HandModel] = []
     static var weapon: WeaponSilhouette?
     static var extraFaces: [(points: [SIMD3<Float>], light: Float)] = []
+    /// Segni colorati: cerchi a terra e granate.
+    static var signs: [(points: [SIMD3<Float>], color: SIMD3<Float>)] = []
     private typealias Point = SIMD3<Float>
     private struct Face {
         let depth: Float
@@ -82,8 +84,18 @@ final class SimulatorProjection: UIView {
             let depth = -local.reduce(Float.zero) { $0 + $1.z } / Float(local.count) - nearer
             faces.append(Face(depth: depth, color: color, path: path))
         }
-        let ghostFaces = Self.ghosts.filter { $0.root.scene != nil && $0.root.isEnabled }.map(\.projectedFaces)
-        for group in ghostFaces + Self.hands.map(\.projectedFaces) + [Self.extraFaces] {
+        for ghost in Self.ghosts where ghost.root.scene != nil && ghost.root.isEnabled {
+            let tone = ghost.tone
+            for face in ghost.projectedFaces {
+                let light = CGFloat(face.light)
+                add(face.points, UIColor(red: CGFloat(tone.x) * light, green: CGFloat(tone.y) * light, blue: CGFloat(tone.z) * light, alpha: 1),
+                    face.light == 0 ? 0.03 : 0)
+            }
+        }
+        for sign in Self.signs {
+            add(sign.points, UIColor(red: CGFloat(sign.color.x), green: CGFloat(sign.color.y), blue: CGFloat(sign.color.z), alpha: 1), 0)
+        }
+        for group in Self.hands.map(\.projectedFaces) + [Self.extraFaces] {
             for face in group { add(face.points, UIColor(white: CGFloat(face.light), alpha: 1), face.light == 0 ? 0.03 : 0) }
         }
         for face in Self.weapon?.projectedFaces ?? [] {

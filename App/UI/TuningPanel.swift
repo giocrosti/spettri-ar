@@ -76,7 +76,7 @@ struct TuningPanel: View {
                     }
                 }
             }
-            ForEach(WeaponKind.allCases, id: \.self) { kind in
+            ForEach(WeaponKind.classic, id: \.self) { kind in
                 Section(kind.label) {
                     slider("Danni", value: weaponBinding(\.damage, for: kind), in: WeaponTuning.damageRange, step: 1)
                     slider("Colpi al secondo", value: weaponBinding(\.shotsPerSecond, for: kind), in: WeaponTuning.fireRateRange, step: 0.1)

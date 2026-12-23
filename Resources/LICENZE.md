@@ -24,6 +24,12 @@ I campioni `<segnale>_1.wav`, `<segnale>_2.wav`, `<segnale>_3.wav` sono varianti
 
 Per gli spari a proiettile quei ritagli stanno in `Scripts/weapon_audio` e `Scripts/enhance_weapon_audio.py` ne ricava i file di gioco: saturazione, spinta bassa e risposta della stanza sintetizzate, piu' il carrello di `slide`.
 
+Lo stesso script ricava anche i segnali senza una registrazione propria; valgono le fonti CC0 della tabella qui sotto:
+
+- `sg12`, `mg5`, `gl40`, `vx6`, `sr8`, `explosion`: ritagli di `m45`, `ak762`, `ar556` e `pdw57` abbassati o alzati di tono e sommati a rumore, spinta bassa e stanza sintetizzati; la pompa di `sg12` usa `slide`.
+- `tz9`: sintesi originale del progetto.
+- `spinup`: sintesi originale del progetto, con gli scatti delle canne ricavati da `slide`.
+
 Fonti registrate o elaborate da registrazioni, con licenza [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/):
 
 | Segnale | Registrazione, autore e fonte |

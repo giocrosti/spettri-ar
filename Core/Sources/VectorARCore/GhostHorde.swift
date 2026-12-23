@@ -23,6 +23,9 @@ public struct WaveRules: Sendable {
     public let attackers: Int
     public let screamersAtOnce: Int
     public let screamShare: Float
+    /// Fantasmi rossi nell'ondata, e quanti in piedi insieme.
+    public let crimsons: Int
+    public let crimsonsAtOnce: Int
     public let entryInterval: Float
     /// Respiro dopo ogni manata.
     public let breather: Float
@@ -35,17 +38,19 @@ public struct WaveRules: Sendable {
     public init(level: GhostLevel, wave: Int) {
         let step = Float(max(1, wave) - 1)
         let start: (health: Float, growth: Float, speed: Float, pace: Float, limit: Float, windup: Float,
-                    slap: Float, count: Float, more: Float, crowd: Int, attackers: Int, screams: Int, interval: Float)
+                    slap: Float, count: Float, more: Float, crowd: Int, attackers: Int, screams: Int, crimson: Int, interval: Float)
         switch level {
-        case .normal: start = (40, 0.12, 0.80, 0.030, 1.30, 0.60, 25, 4, 1.5, 2, 1, 4, 2.4)
-        case .hard: start = (44, 0.16, 0.95, 0.035, 1.45, 0.50, 30, 5, 2, 3, 1, 3, 1.9)
-        case .nightmare: start = (60, 0.20, 1.15, 0.040, 1.60, 0.42, 34, 6, 2.5, 4, 2, 2, 1.4)
+        case .normal: start = (40, 0.12, 0.80, 0.030, 1.30, 0.60, 25, 4, 1.5, 2, 1, 4, 8, 2.4)
+        case .hard: start = (44, 0.16, 0.95, 0.035, 1.45, 0.50, 30, 5, 2, 3, 1, 3, 6, 1.9)
+        case .nightmare: start = (60, 0.20, 1.15, 0.040, 1.60, 0.42, 34, 6, 2.5, 4, 2, 2, 4, 1.4)
         }
         count = min(36, Int(start.count + start.more * step))
         crowd = min(GhostHorde.crowd, start.crowd + max(1, wave) / 3)
         attackers = min(4, start.attackers + Int(step) / 4)
         screamersAtOnce = 1 + wave / 7
         screamShare = wave < start.screams ? 0 : min(0.35, 0.15 + 0.03 * Float(wave - start.screams))
+        crimsons = wave < start.crimson ? 0 : min(4, 1 + (wave - start.crimson) / 2)
+        crimsonsAtOnce = wave < start.crimson + 6 ? 1 : 2
         entryInterval = max(0.6, start.interval - 0.1 * step)
         breather = max(0.1, 0.4 - 0.03 * step)
         screamSpeed = min(4.5, 3 + 0.1 * step)
@@ -61,21 +66,44 @@ public struct WaveRules: Sendable {
     public func tuning(_ kind: GhostKind) -> GhostTuning {
         var tuning = base
         tuning.kind = kind
-        if kind == .screamer {
+        switch kind {
+        case .shroud: break
+        case .screamer:
             tuning.health *= 0.8
             tuning.speed *= 0.85
+        case .crimson:
+            tuning.health *= 3
+            tuning.speed *= 0.9
+            tuning.slapDamage *= 1.2
+        case .mini:
+            // La vita e' quella di un fantasma intero: sono la taglia e la fretta a renderli difficili.
+            tuning.scale = 0.3
+            tuning.speed *= 1.35
+            tuning.slapDamage /= 3
+            tuning.attackDistance = 0.75
+            tuning.slapReach = 1.05
+            tuning.windup *= 0.8
+            tuning.recovery = 0.9
+            tuning.remains = 1.8
         }
         return tuning
     }
 
-    /// Urlatori distribuiti lungo l'ondata, mai tutti insieme.
+    /// Urlatori e rossi distribuiti lungo l'ondata, mai tutti insieme.
     public var lineup: [GhostKind] {
         var screamers: Float = 0
-        return (0..<count).map { index in
+        var result: [GhostKind] = (0..<count).map { index in
             guard Float(index + 1) * screamShare - screamers >= 0.999 else { return .shroud }
             screamers += 1
             return .screamer
         }
+        for index in 0..<crimsons {
+            // Mai fra i primi: si deve capire l'ondata prima che arrivi il peggio.
+            let wanted = min(count, (2 * index + 1) * count / (2 * crimsons) + 1)
+            guard let place = (wanted..<count).first(where: { result[$0] == .shroud }) else { continue }
+            result[place] = .crimson
+        }
+        return result
     }
 }
 
@@ -84,8 +112,11 @@ public struct WaveRules: Sendable {
 public struct GhostHorde: Sendable {
     public static let crowd = 6
     /// Due posti in piu' per i lenzuoli che stanno ancora cadendo.
-    public static let capacity = crowd + 2
-    private static let bodyWidth: Float = 0.6
+    public static let big = crowd + 2
+    /// I fantasmini hanno posti loro, con una stoffa piu' leggera: quattro vivi e due che cadono.
+    public static let minis = 4
+    public static let capacity = big + minis + 2
+    private static func bodyWidth(_ kind: GhostKind?) -> Float { kind == .mini ? 0.22 : 0.6 }
 
     public let rules: WaveRules
     public let gates: [GhostGate]
@@ -100,6 +131,7 @@ public struct GhostHorde: Sendable {
     private var rest: Float = 0
     private var hush: Float = 0
     private var spawned = 0
+    private var miniRest: Float = 0
 
     public init(gates: [GhostGate], rules: WaveRules) {
         self.gates = gates
@@ -110,6 +142,9 @@ public struct GhostHorde: Sendable {
     }
 
     public var living: Int { slots.filter { $0?.alive == true }.count }
+    /// In piedi fra quelli dell'ondata: i fantasmini sono in piu'.
+    private var standingCrowd: Int { living(where: { $0 != .mini }) }
+    private func living(where match: (GhostKind) -> Bool) -> Int { slots.filter { $0.map { $0.alive && match($0.kind) } ?? false }.count }
     public var remaining: Int { waiting.count + living }
     public var finished: Bool { waiting.isEmpty && slots.allSatisfy { $0 == nil } }
     private var present: [Int] { slots.indices.filter { slots[$0]?.alive == true } }
@@ -125,23 +160,37 @@ public struct GhostHorde: Sendable {
         for index in slots.indices where slots[index]?.phase == .gone { slots[index] = nil }
         admit(dt)
         rest = max(0, rest - dt)
+        miniRest = max(0, miniRest - dt)
         hush = max(0, hush - dt)
         for index in slots.indices { slots[index]?.look(dt, player: player, visible: visible, guide: guide) }
 
-        let chosen = nextAttackers(player: player) + nextScreamers(player: player)
+        let chosen = nextAttackers(player: player) + nextScreamers(player: player) + nextMinis(player: player)
+        let caster = nextCaster(player: player)
         let places = slots.map { ghost in ghost.map { SIMD2<Float>($0.pose.position.x, $0.pose.position.z) } }
         // Chi e' in un'altra stanza non fa posto a nessuno.
         let standing = present.filter { slots[$0]?.remote == false }
         var events: [(slot: Int, event: GhostEvent)] = []
+        var thrown: [Ghost] = []
+        var lost: [Int] = []
         for index in slots.indices {
             guard var ghost = slots[index] else { continue }
-            let others = standing.filter { $0 != index }.compactMap { places[$0] }
+            // I grandi non si scansano per un fantasmino.
+            let others = standing.filter { $0 != index && (ghost.kind == .mini || slots[$0]?.kind != .mini) }.compactMap { places[$0] }
             // Il raggio verso il giocatore serve solo a chi sta per decidere se urlare.
             let near = simd_distance(ghost.pose.position, player) < ghost.tuning.screamRange + 1.5
-            let sees = ghost.kind == .screamer && ghost.phase == .hunting ? near && sight(ghost.mouth) : true
+            let sees = ghost.kind == .screamer && ghost.phase == .hunting ? near && sight(ghost.mouth)
+                : index == caster ? sight(ghost.mouth) : true
             for event in ghost.update(dt, player: player, mayAttack: chosen.contains(index), others: others,
-                                      sight: sees, wall: wall, guide: guide, blocked: blocked) {
+                                      sight: sees, mayCast: index == caster, wall: wall, guide: guide, blocked: blocked) {
                 switch event {
+                case .slap where ghost.kind == .mini, .missed where ghost.kind == .mini:
+                    miniRest = 0.35
+                    turns += 1
+                    lastTurn[index] = turns
+                case .cast:
+                    thrown.append(ghost)
+                case .lost where ghost.kind == .mini:
+                    lost.append(index)
                 case .slap, .missed:
                     rest = rules.breather
                     turns += 1
@@ -161,6 +210,9 @@ public struct GhostHorde: Sendable {
             }
             slots[index] = ghost
         }
+        // Un fantasmino che non trova la strada svanisce: non ha un ingresso da cui ripartire.
+        for index in lost { slots[index] = nil }
+        for ghost in thrown { hurl(from: ghost, player: player, wall: wall, blocked: blocked) }
         keepApart(dt, player: SIMD2<Float>(player.x, player.z), blocked: blocked)
         return events
     }
@@ -168,12 +220,15 @@ public struct GhostHorde: Sendable {
     private mutating func admit(_ dt: Float) {
         for gate in gates.indices {
             sinceEntry[gate] += dt
-            guard !waiting.isEmpty, living < rules.crowd, sinceEntry[gate] >= rules.entryInterval,
-                  let slot = slots.firstIndex(where: { $0 == nil }) else { continue }
+            guard standingCrowd < rules.crowd, sinceEntry[gate] >= rules.entryInterval,
+                  let slot = slots[..<Self.big].firstIndex(where: { $0 == nil }),
+                  let next = waiting.firstIndex(where: {
+                      $0 != .crimson || living(where: { $0 == .crimson }) < rules.crimsonsAtOnce
+                  }) else { continue }
             // Andature diverse, o avanzerebbero in fila come soldatini.
             let pace: [Float] = [1, 0.88, 1.12, 0.94, 1.06]
             let sides: [Float] = [1, -1, 0.5, -0.5, 0.8]
-            var tuning = rules.tuning(waiting.removeFirst())
+            var tuning = rules.tuning(waiting.remove(at: next))
             tuning.speed *= pace[spawned % pace.count]
             slots[slot] = Ghost(gate: gates[gate], tuning: tuning, offset: Float(spawned % 7) * 1.7,
                                 side: sides[spawned % sides.count])
@@ -181,6 +236,37 @@ public struct GhostHorde: Sendable {
             lastTurn[slot] = 0
             spawned += 1
             sinceEntry[gate] = 0
+        }
+    }
+
+    /// Due fantasmini attorno al giocatore, davanti a lui rispetto a chi li lancia: cadergli alle
+    /// spalle, dove il segno a terra non si vede, sarebbe solo sfortuna.
+    private mutating func hurl(from ghost: Ghost, player: SIMD3<Float>, wall: (SIMD2<Float>) -> Bool,
+                               blocked: (SIMD2<Float>) -> Bool) {
+        let center = SIMD2<Float>(player.x, player.z)
+        let source = ghost.pose.world([0, 1.55, 0.35])
+        let away = SIMD2<Float>(source.x, source.z) - center
+        let base = atan2(away.y, away.x)
+        let floor = ghost.gate.center.y
+        for sign in [Float(1), -1] {
+            guard let slot = slots.indices.dropFirst(Self.big).first(where: { slots[$0] == nil }) else { return }
+            var free: SIMD2<Float>?
+            search: for angle: Float in [0.75, 1.1, 0.4, 1.5, 1.9] {
+                for distance: Float in [1, 1.3, 0.8] {
+                    let turn = base + sign * angle
+                    let place = center + SIMD2<Float>(cos(turn), sin(turn)) * distance
+                    if !wall(place), !blocked(place), GhostPath.unwalled(place, center, wall: wall) {
+                        free = place
+                        break search
+                    }
+                }
+            }
+            guard let spot = free else { continue }
+            slots[slot] = Ghost(thrown: source, landing: [spot.x, floor, spot.y], gate: ghost.gate,
+                                tuning: rules.tuning(.mini), offset: Float(spawned % 7) * 1.7, side: sign)
+            serials[slot] += 1
+            lastTurn[slot] = 0
+            spawned += 1
         }
     }
 
@@ -192,8 +278,9 @@ public struct GhostHorde: Sendable {
     /// Fra quelli a tiro tocca a chi aspetta da piu' tempo, senza superare quanti
     /// possono colpire insieme. Se nessuno e' arrivato, avanzano i piu' vicini.
     private func nextAttackers(player: SIMD3<Float>) -> [Int] {
-        let shrouds = present.filter { slots[$0]?.kind == .shroud }
-        let places = rules.attackers - shrouds.filter { slots[$0]?.attacking == true }.count
+        let shrouds = present.filter { slots[$0]?.kind == .shroud || slots[$0]?.kind == .crimson }
+        // Chi lancia sta lontano: non toglie il turno a chi e' arrivato.
+        let places = rules.attackers - shrouds.filter { slots[$0].map { $0.attacking && !$0.casting } ?? false }.count
         guard rest == 0, places > 0 else { return [] }
         let free = shrouds.filter { slots[$0]?.phase == .hunting }
         let range = GhostTuning().attackDistance + Ghost.waitingGap + 0.15
@@ -201,6 +288,23 @@ public struct GhostHorde: Sendable {
         let ordered = ready.isEmpty ? free.sorted { distance($0, player) < distance($1, player) }
             : ready.sorted { (lastTurn[$0], distance($0, player)) < (lastTurn[$1], distance($1, player)) }
         return Array(ordered.prefix(places))
+    }
+
+    /// Due alla volta, con un turno loro: contati fra i grandi li farebbero stare a guardare.
+    private func nextMinis(player: SIMD3<Float>) -> [Int] {
+        let minis = present.filter { slots[$0]?.kind == .mini }
+        let places = 2 - minis.filter { slots[$0]?.attacking == true }.count
+        guard miniRest == 0, places > 0 else { return [] }
+        let free = minis.filter { slots[$0]?.phase == .hunting }
+        return Array(free.sorted { (lastTurn[$0], distance($0, player)) < (lastTurn[$1], distance($1, player)) }.prefix(places))
+    }
+
+    /// Uno solo per volta, e solo se ci stanno altri due fantasmini.
+    private func nextCaster(player: SIMD3<Float>) -> Int? {
+        guard living(where: { $0 == .mini }) <= Self.minis - 2,
+              slots.dropFirst(Self.big).filter({ $0 == nil }).count >= 2,
+              !present.contains(where: { slots[$0]?.casting == true }) else { return nil }
+        return present.filter { slots[$0]?.readyToCast == true }.min { distance($0, player) < distance($1, player) }
     }
 
     private func nextScreamers(player: SIMD3<Float>) -> [Int] {
@@ -224,14 +328,15 @@ public struct GhostHorde: Sendable {
                 let a = place(first), b = place(second)
                 let delta = b - a
                 let distance = simd_length(delta)
-                guard distance < Self.bodyWidth else { continue }
+                let width = (Self.bodyWidth(slots[first]?.kind) + Self.bodyWidth(slots[second]?.kind)) / 2
+                guard distance < width else { continue }
                 // Di fianco rispetto al giocatore, o si scavalcherebbero avanti e indietro.
                 let toward = player - (a + b) / 2
                 let reach = max(simd_length(toward), 1e-6)
                 var across = SIMD2<Float>(-toward.y, toward.x) / reach
                 if simd_dot(across, delta) < 0 { across = -across }
                 let direction = simd_normalize((distance > 0.001 ? delta / distance : .zero) + across)
-                let amount = min(Self.bodyWidth - distance, 1.2 * dt) / 2
+                let amount = min(width - distance, 1.2 * dt) / 2
                 slots[first]?.nudge(direction * -amount, blocked: blocked)
                 slots[second]?.nudge(direction * amount, blocked: blocked)
             }
@@ -246,14 +351,33 @@ public struct GhostHorde: Sendable {
     }
 
     /// I fantasmi sulla linea di tiro, dal piu' vicino. Chi e' ancora dentro il muro non conta.
-    public func intersections(origin: SIMD3<Float>, direction: SIMD3<Float>,
-                              range: Float) -> [(slot: Int, distance: Float, head: Bool)] {
+    public func intersections(origin: SIMD3<Float>, direction: SIMD3<Float>, range: Float,
+                              girth: Float = 0) -> [(slot: Int, distance: Float, head: Bool)] {
         var found: [(slot: Int, distance: Float, head: Bool)] = []
         for index in slots.indices {
             guard let ghost = slots[index], !ghost.remote,
-                  let hit = ghost.intersection(origin: origin, direction: direction, range: range) else { continue }
-            if ghost.phase == .emerging && ghost.gate.side(of: origin + direction * hit.distance) < 0 { continue }
+                  let hit = ghost.intersection(origin: origin, direction: direction, range: range, girth: girth),
+                  exposed(ghost, at: origin + direction * hit.distance) else { continue }
             found.append((index, hit.distance, hit.head))
+        }
+        return found.sorted { $0.distance < $1.distance }
+    }
+
+    /// Chi e' ancora oltre la soglia sta dentro il muro.
+    private func exposed(_ ghost: Ghost, at point: SIMD3<Float>) -> Bool {
+        ghost.phase != .emerging || ghost.landing != nil || ghost.gate.side(of: point) >= 0
+    }
+
+    /// I fantasmi entro `radius` da un punto, dal piu' vicino, con la distanza dal corpo e il punto colpito.
+    public func around(_ center: SIMD3<Float>, radius: Float) -> [(slot: Int, distance: Float, point: SIMD3<Float>)] {
+        var found: [(slot: Int, distance: Float, point: SIMD3<Float>)] = []
+        for index in slots.indices {
+            guard let ghost = slots[index], ghost.alive, !ghost.remote else { continue }
+            let nearest = [Float(0.3), 0.7, 1.1, 1.5].map { ghost.pose.world([0, $0, 0]) }
+                .min { simd_distance_squared($0, center) < simd_distance_squared($1, center) }
+            guard let nearest, exposed(ghost, at: nearest) else { continue }
+            let distance = max(0, simd_distance(nearest, center) - 0.2 * ghost.pose.scale)
+            if distance <= radius { found.append((index, distance, nearest)) }
         }
         return found.sorted { $0.distance < $1.distance }
     }

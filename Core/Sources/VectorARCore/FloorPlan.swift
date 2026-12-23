@@ -136,6 +136,15 @@ public struct FloorPlan: Sendable, Equatable {
         return cells[j * width + i]
     }
 
+    /// Il contenuto della griglia, una cella per volta, per chi deve disegnarla.
+    func forEachCell(_ body: (_ x: Int, _ z: Int, _ kind: FloorKind) -> Void) {
+        for j in 0..<height {
+            for i in 0..<width { body(i, j, cells[j * width + i]) }
+        }
+    }
+    var size: (width: Int, height: Int) { (width, height) }
+    func center(_ x: Int, _ z: Int) -> SIMD2<Float> { SIMD2<Float>(Float(x + grid0X), Float(z + grid0Z)) * FloorPlan.cell }
+
     private static func usable(_ point: SIMD3<Float>) -> Bool {
         // Falso anche con NaN.
         abs(point.x) <= reach && abs(point.y) <= reach && abs(point.z) <= reach

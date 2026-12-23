@@ -74,14 +74,14 @@ final class ScreamVisual {
     }
     #endif
 
-    private static func makeRing() -> MeshResource {
+    static func makeRing(inner: Float = 0.84) -> MeshResource {
         let segments = 40
         var positions: [SIMD3<Float>] = []
         var indices: [UInt32] = []
         for index in 0..<segments {
             let angle = Float(index) * 2 * .pi / Float(segments)
             let edge = SIMD3<Float>(cos(angle), sin(angle), 0)
-            positions += [edge, edge * 0.84]
+            positions += [edge, edge * inner]
             let current = UInt32(index * 2), next = UInt32((index + 1) % segments * 2)
             indices += [current, next, current + 1, next, next + 1, current + 1]
         }

@@ -29,9 +29,9 @@ final class GameHaptics {
 
     private func fallback(_ cue: SoundCue) {
         switch cue {
-        case .enemy, .destroyed, .nova, .m45, .ak762: heavy.impactOccurred()
+        case .enemy, .destroyed, .nova, .m45, .ak762, .sg12, .mg5, .gl40, .sr8, .explosion: heavy.impactOccurred()
         case .hit: light.impactOccurred()
-        case .arc, .pulse, .p9, .ar556, .smg9: medium.impactOccurred()
+        case .arc, .pulse, .p9, .ar556, .smg9, .tz9, .vx6: medium.impactOccurred()
         default: light.impactOccurred()
         }
     }
@@ -49,7 +49,7 @@ private final class HapticWorker: @unchecked Sendable {
 
     func play(_ cue: SoundCue) {
         queue.async { [self] in
-            let isContinuous = [.smg9, .pdw57, .ar556, .ak762, .charging].contains(cue)
+            let isContinuous = [.smg9, .pdw57, .ar556, .ak762, .mg5, .vx6, .charging, .spinup].contains(cue)
             if isContinuous || cue == .lxc { silence() }
             // Un'interruzione puo' aver spento il motore: si riaccende e si riprova una volta.
             for _ in 0..<2 {
@@ -133,6 +133,29 @@ private final class HapticWorker: @unchecked Sendable {
             [transient(1, 0.75, at: 0), continuous(0.9, 0.80, at: 0.008, duration: 0.22)]
         case .charging:
             [continuous(0.23, 0.79, at: 0, duration: 0.60)]
+        case .sg12:
+            // Il rinculo, poi i due scatti della pompa insieme al suono.
+            blow(length: 0.24, sharpness: 0.30, tail: 1)
+                + [transient(0.55, 0.65, at: 0.35), transient(0.70, 0.85, at: 0.49)]
+        case .sr8:
+            blow(length: 0.32, sharpness: 0.55, tail: 1)
+        case .mg5:
+            automaticEvents(.mg5, intensity: 1, sharpness: 0.36)
+        case .vx6:
+            automaticEvents(.vx6, intensity: 0.80, sharpness: 0.68)
+        case .gl40:
+            [transient(1, 0.10, at: 0), continuous(0.85, 0.08, at: 0, duration: 0.14)]
+        case .tz9:
+            [continuous(0.45, 0.90, at: 0, duration: 0.30),
+             transient(0.95, 1, at: 0), transient(0.50, 0.90, at: 0.031), transient(0.80, 1, at: 0.052),
+             transient(0.40, 0.85, at: 0.098), transient(0.70, 1, at: 0.121), transient(0.35, 0.90, at: 0.180),
+             transient(0.55, 1, at: 0.206), transient(0.30, 0.90, at: 0.265)]
+        case .explosion:
+            [transient(1, 0.30, at: 0), transient(1, 0.10, at: 0.03),
+             continuous(1, 0.15, at: 0, duration: 0.45), continuous(0.55, 0.05, at: 0.45, duration: 0.55)]
+        case .spinup:
+            [continuous(0.20, 0.30, at: 0, duration: 0.25), continuous(0.35, 0.50, at: 0.25, duration: 0.25),
+             continuous(0.55, 0.70, at: 0.50, duration: 0.20)]
         case .emptyClick:
             [transient(0.24, 0.92, at: 0)]
         case .slide:

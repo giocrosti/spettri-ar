@@ -1,5 +1,9 @@
 public enum WeaponKind: String, CaseIterable, Codable, CodingKey, Sendable {
     case p9, m45, smg9, pdw57, ar556, ak762, lx1, lxc
+    case sg12, sr8, mg5, gl40, tz9, vx6
+
+    /// Le armi della modalita' coi droni: le altre esistono solo contro i fantasmi.
+    public static let classic: [Self] = [.p9, .m45, .smg9, .pdw57, .ar556, .ak762, .lx1, .lxc]
 
     public static let migration: [String: Self] = ["pulse": .lx1, "nova": .lxc, "flux": .smg9, "arc": .ak762]
     public static func saved(_ id: String) -> Self? { Self(rawValue: id) ?? migration[id] }
@@ -15,14 +19,15 @@ public enum WeaponKind: String, CaseIterable, Codable, CodingKey, Sendable {
 
     public var configuration: WeaponSpec { WeaponSpec.catalog[self]! }
     public var label: String { configuration.name }
-    public var primary: Bool { configuration.category == .smg || configuration.category == .rifle }
+    public var primary: Bool { configuration.category != .pistol && configuration.category != .laser }
     /// Il laser a carica resta un'arma secondaria, ma e' lungo come un fucile e si regge in due.
     public var twoHanded: Bool { primary || self == .lxc }
 }
 
-public enum WeaponCategory: String, Sendable { case pistol, smg, rifle, laser }
+public enum WeaponCategory: String, Sendable { case pistol, smg, rifle, laser, shotgun, launcher, tesla }
 public enum FireMode: Sendable, Equatable { case semi, auto, burst(Int), charge }
-public enum RoundType: Sendable { case hitscan, beam }
+/// `grenade` vola e scoppia, `arc` salta da un fantasma all'altro.
+public enum RoundType: Sendable { case hitscan, beam, grenade, arc }
 
 public struct WeaponSpec: Sendable, Equatable {
     public let id: WeaponKind
@@ -57,8 +62,28 @@ public struct WeaponSpec: Sendable, Equatable {
     public var heatPerShot: Float = 0
     public var heatRecoveryPerSecond: Float = 0
     public var push: Float
+    /// Pallini per colpo: ognuno col suo danno e la sua direzione.
+    public var pellets = 1
+    /// Quanto e' largo il colpo oltre alla linea di mira, in metri.
+    public var girth: Float = 0
+    public var blastRadius: Float = 0
+    /// Su quanti altri fantasmi salta la scarica.
+    public var jumps = 0
+    /// Secondi che le canne ci mettono ad arrivare a regime.
+    public var spinUp: Float = 0
+    /// Caricatori di scorta. Le armi pesanti ne portano meno, o le munizioni non finirebbero mai.
+    public var spares = 6
     public var shotsPerSecond: Float { rpm / 60 }
-    public var round: RoundType { category == .laser ? .beam : .hitscan }
+    public var round: RoundType {
+        switch category {
+        case .laser: .beam
+        case .launcher: .grenade
+        case .tesla: .arc
+        case .pistol, .smg, .rifle, .shotgun: .hitscan
+        }
+    }
+    /// Va a celle e non a proiettili.
+    public var energy: Bool { round == .beam || round == .arc }
     public var model: String { id.rawValue }
     public var sound: String { id.rawValue }
     public var hapticProfile: WeaponKind { id }
@@ -101,6 +126,12 @@ public struct WeaponSpec: Sendable, Equatable {
         self.push = push
         if id == .lxc { penetrationCount = 2; shieldMultiplier = 1.5; chargeDuration = 0.6 }
         if id == .lx1 { heatPerShot = 13; heatRecoveryPerSecond = 26 }
+        if id == .sg12 { pellets = 8 }
+        if id == .sr8 { penetrationCount = 3 }
+        if id == .mg5 { spares = 4 }
+        if id == .gl40 { blastRadius = 2.2; spares = 4 }
+        if id == .tz9 { jumps = 3; girth = 0.10 }
+        if id == .vx6 { spinUp = 0.7; spares = 3 }
     }
 
     static let catalog: [WeaponKind: Self] = [
@@ -111,7 +142,13 @@ public struct WeaponSpec: Sendable, Equatable {
         .ar556: Self(.ar556,"AR-556",.rifle,.auto,800,30,true,2.3,2.9,18,1.6,0.5,0.85,0.22,0.3,0.32,2.5,15,45,11,3,0.10),
         .ak762: Self(.ak762,"AK-762",.rifle,.auto,600,30,true,2.5,3.1,24,1.8,0.6,1.45,0.62,0.38,0.5,3.5,12,40,13,3,0.13),
         .lx1: Self(.lx1,"LX-1 Laser",.laser,.semi,240,20,false,1.5,1.5,24,0,0,0,0,0.2,0,0,30,30,24,1,0.05),
-        .lxc: Self(.lxc,"LX-C Laser a carica",.laser,.charge,100,6,false,1.8,1.8,90,0,0,2.8,0,0.45,0,0,30,30,90,1,0.15)
+        .lxc: Self(.lxc,"LX-C Laser a carica",.laser,.charge,100,6,false,1.8,1.8,90,0,0,2.8,0,0.45,0,0,30,30,90,1,0.15),
+        .sg12: Self(.sg12,"SG-12 Fucile a pompa",.shotgun,.semi,70,7,false,3.2,3.8,16,1.5,1.5,2.9,0.4,0.5,0,0,3,14,3,0,0.15),
+        .sr8: Self(.sr8,"SR-8 Precisione",.rifle,.semi,45,5,false,2.9,3.5,220,2.4,0,3.4,0.3,0.6,0.8,1,30,60,160,1,0.15),
+        .mg5: Self(.mg5,"MG-5 Mitragliatrice",.rifle,.auto,650,100,false,6,6.6,26,2.4,0.9,0.9,0.35,0.3,0.22,3,14,42,14,3,0.12),
+        .gl40: Self(.gl40,"GL-40 Lanciagranate",.launcher,.semi,75,6,false,3.6,4.2,170,0,0,2.4,0.2,0.5,0,0,30,30,170,0,0.15),
+        .tz9: Self(.tz9,"TZ-9 Fulminatore",.tesla,.semi,110,12,false,2.6,2.6,95,0,0,1.4,0.1,0.35,0,0,12,16,60,0,0.10),
+        .vx6: Self(.vx6,"VX-6 Minigun",.rifle,.auto,1200,200,false,5.6,6.4,20,2.2,1.3,0.32,0.2,0.2,0.1,1.6,12,40,10,3,0.08)
     ]
 }
 
@@ -149,7 +186,7 @@ public enum WeaponControl: String, CaseIterable, Sendable {
         case .tracerCount: kind.configuration.round == .hitscan
         case .chargeDuration: kind == .lxc
         case .heatPerShot, .heatRecoveryPerSecond: kind == .lx1
-        case .dispersionDegrees, .aimedSpread, .growth, .spreadCap, .spreadRecovery: kind.configuration.round != .beam
+        case .dispersionDegrees, .aimedSpread, .growth, .spreadCap, .spreadRecovery: kind.configuration.round == .hitscan
         default: true
         }
     }

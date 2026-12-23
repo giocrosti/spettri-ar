@@ -22,11 +22,10 @@ final class SoundDesignTests: XCTestCase {
 
     func testPhaseFourWeaponChannelHasDistinctFallbacks() {
         let cues = WeaponKind.allCases.map { SoundCue.weapon($0) }
-        XCTAssertEqual(cues.count, 8)
-        XCTAssertEqual(Set(cues).count, 8)
+        XCTAssertEqual(Set(cues).count, WeaponKind.allCases.count)
         XCTAssertTrue(cues.allSatisfy(\.usesWeaponChannel))
         let signatures = cues.map { SoundDesign.samples(for: $0, sampleRate: 8_000) }
-        XCTAssertEqual(Set(signatures).count, 8)
+        XCTAssertEqual(Set(signatures).count, WeaponKind.allCases.count)
         XCTAssertTrue(SoundCue.emptyClick.usesWeaponChannel)
         XCTAssertTrue(SoundCue.slide.usesWeaponChannel)
         XCTAssertTrue(SoundCue.casing.usesWeaponChannel)

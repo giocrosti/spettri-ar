@@ -12,7 +12,7 @@ struct WeaponBalanceSection: View {
                         Text("Arma").gridColumnAlignment(.leading)
                         ForEach(DroneKind.allCases, id: \.self) { Text($0.label) }
                     }.font(.caption.bold()).foregroundStyle(.cyan)
-                    ForEach(WeaponKind.allCases, id: \.self) { weapon in
+                    ForEach(WeaponKind.classic, id: \.self) { weapon in
                         GridRow {
                             Text(weapon.label)
                             ForEach(DroneKind.allCases, id: \.self) { drone in

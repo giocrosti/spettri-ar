@@ -229,7 +229,7 @@ public struct GameplayTuning: Codable, Sendable, Equatable {
         result.droneSpeedMultiplier = bounded(droneSpeedMultiplier, Self.movementMultiplierRange, fallback: defaults.droneSpeedMultiplier)
         result.droneAccelerationMultiplier = bounded(droneAccelerationMultiplier, Self.movementMultiplierRange, fallback: defaults.droneAccelerationMultiplier)
         result.aimAssistDegrees = bounded(aimAssistDegrees, Self.aimAssistRange, fallback: defaults.aimAssistDegrees)
-        for kind in WeaponKind.allCases {
+        for kind in WeaponKind.classic {
             result.setWeapon(weapon(kind).validated(fallback: defaults.weapon(kind)), for: kind)
         }
         return result

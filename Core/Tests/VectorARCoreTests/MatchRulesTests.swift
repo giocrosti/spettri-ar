@@ -291,7 +291,7 @@ final class MatchRulesTests: XCTestCase {
     }
 
     func testWeaponProfilesAndCustomTuning() throws {
-        for kind in WeaponKind.allCases {
+        for kind in WeaponKind.classic {
             let profile = kind.configuration
             XCTAssertEqual(profile.damage, GameplayTuning().weapon(kind).damage)
             XCTAssertEqual(profile.shotsPerSecond, GameplayTuning().weapon(kind).shotsPerSecond)

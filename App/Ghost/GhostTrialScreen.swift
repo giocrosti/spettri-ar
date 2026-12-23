@@ -10,7 +10,9 @@ private struct GhostCameraView: UIViewRepresentable {
     func makeUIView(context: Context) -> ARView {
         let view = ARView(frame: .zero, cameraMode: !trial.virtual && ScanCapabilities().supported ? .ar : .nonAR,
                           automaticallyConfigureSession: false)
-        view.renderOptions.formUnion([.disableMotionBlur, .disableDepthOfField])
+        // Passate a schermo intero che qui non si notano, e scaldano il telefono.
+        view.renderOptions.formUnion([.disableMotionBlur, .disableDepthOfField, .disableCameraGrain, .disableHDR,
+                                      .disableGroundingShadows, .disablePersonOcclusion, .disableFaceMesh])
         // Il collegamento aggiorna lo stato pubblicato: va fatto dopo la costruzione della vista.
         Task { @MainActor [weak view] in
             if let view { trial.connect(view) }
@@ -80,6 +82,7 @@ struct GhostTrialScreen: View {
 
     private var top: some View {
         HStack(alignment: .top) {
+            if state.stage == .playing { MiniMap(feed: trial.map) }
             Button { dismiss() } label: {
                 Image(systemName: "xmark").font(.headline).frame(width: 44, height: 44)
                     .background(.black.opacity(0.6), in: Circle())

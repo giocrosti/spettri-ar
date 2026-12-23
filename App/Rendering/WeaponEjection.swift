@@ -53,7 +53,10 @@ final class WeaponEjection {
         case .pdw57: dimensions = [0.004, 0.029]
         case .ar556: dimensions = [0.0048, 0.045]
         case .ak762: dimensions = [0.0057, 0.039]
-        case .lx1, .lxc: return
+        case .sg12: dimensions = [0.0095, 0.060]
+        case .mg5, .vx6: dimensions = [0.0058, 0.051]
+        case .sr8: dimensions = [0.0068, 0.062]
+        case .lx1, .lxc, .gl40, .tz9: return
         }
         let radius = dimensions.x
         let length = dimensions.y
