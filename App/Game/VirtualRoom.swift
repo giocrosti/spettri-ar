@@ -43,6 +43,20 @@ final class VirtualRoom: NSObject, WorldQueries {
         }
     }()
 
+    /// La stessa stanza come la darebbe il LiDAR: anche qui i fantasmi seguono la pianta della casa.
+    static let chunks: [(vertices: [SIMD3<Float>], indices: [UInt32])] = {
+        (roomShell + [tableTop] + tableLegs).map { box in
+            var vertices: [SIMD3<Float>] = []
+            for corner in 0..<8 {
+                let side = SIMD3<Float>(corner & 1 == 0 ? -0.5 : 0.5, corner & 2 == 0 ? -0.5 : 0.5, corner & 4 == 0 ? -0.5 : 0.5)
+                vertices.append(box.center + box.size * side)
+            }
+            let faces: [UInt32] = [0, 2, 3, 0, 3, 1, 4, 5, 7, 4, 7, 6, 0, 4, 6, 0, 6, 2,
+                                   1, 3, 7, 1, 7, 5, 0, 1, 5, 0, 5, 4, 2, 6, 7, 2, 7, 3]
+            return (vertices, faces)
+        }
+    }()
+
     private weak var view: ARView?
     private let anchor = AnchorEntity(world: SIMD3<Float>.zero)
     private let camera = PerspectiveCamera()

@@ -114,19 +114,24 @@ public struct GhostHorde: Sendable {
     public var finished: Bool { waiting.isEmpty && slots.allSatisfy { $0 == nil } }
     private var present: [Int] { slots.indices.filter { slots[$0]?.alive == true } }
 
-    /// `sight` risponde se dal punto dato si vede il giocatore.
+    /// `sight` risponde se dal punto dato si vede il giocatore. `visible` e `guide` servono in una casa intera:
+    /// chi non si vede segue `guide`, il prossimo punto della strada verso il giocatore.
     public mutating func update(_ dt: Float, player: SIMD3<Float>, sight: (SIMD3<Float>) -> Bool = { _ in true },
                                 wall: (SIMD2<Float>) -> Bool = { _ in false },
+                                visible: (SIMD3<Float>) -> Bool = { _ in true },
+                                guide: (SIMD2<Float>) -> SIMD2<Float>? = { _ in nil },
                                 blocked: (SIMD2<Float>) -> Bool) -> [(slot: Int, event: GhostEvent)] {
         guard dt.isFinite, dt > 0 else { return [] }
         for index in slots.indices where slots[index]?.phase == .gone { slots[index] = nil }
         admit(dt)
         rest = max(0, rest - dt)
         hush = max(0, hush - dt)
+        for index in slots.indices { slots[index]?.look(dt, player: player, visible: visible, guide: guide) }
 
         let chosen = nextAttackers(player: player) + nextScreamers(player: player)
         let places = slots.map { ghost in ghost.map { SIMD2<Float>($0.pose.position.x, $0.pose.position.z) } }
-        let standing = present
+        // Chi e' in un'altra stanza non fa posto a nessuno.
+        let standing = present.filter { slots[$0]?.remote == false }
         var events: [(slot: Int, event: GhostEvent)] = []
         for index in slots.indices {
             guard var ghost = slots[index] else { continue }
@@ -135,7 +140,7 @@ public struct GhostHorde: Sendable {
             let near = simd_distance(ghost.pose.position, player) < ghost.tuning.screamRange + 1.5
             let sees = ghost.kind == .screamer && ghost.phase == .hunting ? near && sight(ghost.mouth) : true
             for event in ghost.update(dt, player: player, mayAttack: chosen.contains(index), others: others,
-                                      sight: sees, wall: wall, blocked: blocked) {
+                                      sight: sees, wall: wall, guide: guide, blocked: blocked) {
                 switch event {
                 case .slap, .missed:
                     rest = rules.breather
@@ -213,7 +218,7 @@ public struct GhostHorde: Sendable {
             let position = slots[index]?.pose.position ?? .zero
             return SIMD2<Float>(position.x, position.z)
         }
-        let loose = present.filter { slots[$0]?.phase != .emerging }
+        let loose = present.filter { slots[$0]?.phase != .emerging && slots[$0]?.remote == false }
         for (order, first) in loose.enumerated() {
             for second in loose.dropFirst(order + 1) {
                 let a = place(first), b = place(second)
@@ -245,7 +250,7 @@ public struct GhostHorde: Sendable {
                               range: Float) -> [(slot: Int, distance: Float, head: Bool)] {
         var found: [(slot: Int, distance: Float, head: Bool)] = []
         for index in slots.indices {
-            guard let ghost = slots[index],
+            guard let ghost = slots[index], !ghost.remote,
                   let hit = ghost.intersection(origin: origin, direction: direction, range: range) else { continue }
             if ghost.phase == .emerging && ghost.gate.side(of: origin + direction * hit.distance) < 0 { continue }
             found.append((index, hit.distance, hit.head))

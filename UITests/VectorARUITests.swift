@@ -94,10 +94,23 @@ final class VectorARUITests: XCTestCase {
         XCTAssertTrue(rifle.waitForExistence(timeout: 10))
         capture("Cassa")
         rifle.tap()
+        // Prima il rifiuto: con No la domanda sparisce e l'arma resta da comprare.
         app.buttons["shop.buy"].tap()
+        let yes = app.buttons["purchase.yes"]
+        XCTAssertTrue(yes.waitForExistence(timeout: 5))
+        capture("Conferma")
+        app.buttons["purchase.no"].tap()
+        let gone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: yes)
+        XCTAssertEqual(XCTWaiter.wait(for: [gone], timeout: 5), .completed)
+        XCTAssertTrue(app.buttons["shop.buy"].waitForExistence(timeout: 5))
+        app.buttons["shop.buy"].tap()
+        XCTAssertTrue(yes.waitForExistence(timeout: 5))
+        yes.tap()
         for part in ["sight", "extendedMagazine", "quickMagazine"] {
             let button = app.buttons["part.\(part)"]
             button.tap()
+            XCTAssertTrue(yes.waitForExistence(timeout: 5))
+            yes.tap()
             let mounted = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == 'montato'"), object: button)
             XCTAssertEqual(XCTWaiter.wait(for: [mounted], timeout: 5), .completed)
         }

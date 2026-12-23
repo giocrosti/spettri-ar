@@ -279,6 +279,23 @@ public struct GhostCloth: Sendable {
         }
     }
 
+    /// Lo stesso lenzuolo, in quiete, spostato di peso su un'altra posa: serve a chi compare
+    /// lontano dal suo ingresso senza aver mosso la stoffa fin li'.
+    public func carried(to next: GhostPose) -> GhostCloth {
+        var copy = self
+        let turn = simd_quatf(angle: next.yaw - pose.yaw, axis: [0, 1, 0])
+        let from = pose.position
+        func place(_ point: SIMD3<Float>) -> SIMD3<Float> { turn.act(point - from) + next.position }
+        copy.simulated = simulated.map(place)
+        copy.previous = copy.simulated
+        copy.velocities = velocities.map { _ in SIMD3<Float>.zero }
+        copy.pose = next
+        copy.body = Self.capsules(next)
+        copy.refresh()
+        copy.earlier = copy.latest
+        return copy
+    }
+
     /// Sfasa il vento: copie dello stesso lenzuolo ondeggerebbero all'unisono.
     public mutating func desynchronize(_ seconds: Float) { time += seconds }
 

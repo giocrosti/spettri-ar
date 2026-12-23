@@ -9,10 +9,16 @@ import simd
 struct GhostTrialState: Equatable {
     /// Una finestra aperta ferma il gioco.
     enum Panel: Equatable { case paused, backpack, shop }
-    enum Stage: Equatable { case unavailable, scanning, firstEdge, secondEdge, crate, ready, playing, lost }
+    enum Stage: Equatable { case unavailable, relocating, preparing, scanning, firstEdge, secondEdge, crate, ready, playing, lost }
     var stage = Stage.scanning
     var message = "Inquadra lentamente il pavimento, le pareti e la porta."
     var canChoose = false
+    /// Metri quadri di pavimento visti finora.
+    var area = 0
+    /// La ricostruzione dal vivo e' spenta: si gioca sulla mappa.
+    var frozen = false
+    /// La casa com'e' adesso sta gia' sul telefono.
+    var houseSaved = false
     var tracking = true
     var gates = 0
     var crates = 0
@@ -55,10 +61,11 @@ final class GhostTrial: ObservableObject {
     @Published var gateKind = GhostGate.Kind.door
     @Published var level = GhostLevel.hard
 
-    static let maxGates = 4
-    static let maxCrates = 3
+    static let maxGates = 8
+    static let maxCrates = 5
 
     let virtual: Bool
+    private let restoring: Bool
     private let capabilities = ScanCapabilities()
     private let audio = GameAudio()
     private let haptics = GameHaptics()
@@ -92,9 +99,23 @@ final class GhostTrial: ObservableObject {
     #if DEBUG
     private var testTarget: (slot: Int, serial: Int)?
     #endif
-    private var memory = FloorMemory()
     /// Le pareti riconosciute da ARKit, viste dall'alto.
-    private var walls: [(a: SIMD2<Float>, b: SIMD2<Float>)] = []
+    private var walls: [FloorPlan.Wall] = []
+    private var knownWalls: [FloorPlan.Wall] = []
+    private var house: HouseMesh?
+    private var houseView: HouseView?
+    private var plan: FloorPlan?
+    private var routes: HouseRoutes?
+    /// La mappa di ARKit da riconoscere: resta finche' il telefono non si e' ritrovato.
+    private var startMap: ARWorldMap?
+    private var loading = false
+    private var savedLayout = HouseRecord.Layout(gates: [], crates: [])
+    /// Quella salvata ha le stesse coordinate di questa: ingressi e casse si aggiornano da soli.
+    private var linked = false
+    private var searching: TimeInterval = 0
+    private var nextCover: TimeInterval = 0
+    /// Posti il cui fantasma e' in un'altra stanza: senza stoffa finche' non ricompare.
+    private var away: Set<Int> = []
     private var clothSteps = 0
     private var meter = FrameMeter()
     private var sharpness = Sharpness(scale: 3)
@@ -102,8 +123,9 @@ final class GhostTrial: ObservableObject {
     private var now: TimeInterval = 0
     private var draft = GhostTrialState()
 
-    init(virtual: Bool) {
+    init(virtual: Bool, restoring: Bool = false) {
         self.virtual = virtual
+        self.restoring = restoring && !virtual
         #if DEBUG
         if ProcessInfo.processInfo.arguments.contains("-SingleGhost") {
             level = .normal
@@ -132,9 +154,8 @@ final class GhostTrial: ObservableObject {
                 publish()
                 return
             }
-            view.environment.sceneUnderstanding.options = [.occlusion, .collision]
-            view.debugOptions.insert(.showSceneUnderstanding)
             ar = ARWorldQueries(view: view)
+            if restoring { loadHouse() } else { showReconstruction(in: view) }
         }
         sharpness = Sharpness(scale: view.contentScaleFactor)
         subscription = view.scene.subscribe(to: SceneEvents.Update.self) { [weak self] event in
@@ -151,6 +172,8 @@ final class GhostTrial: ObservableObject {
         clearLayout()
         marker?.removeFromParent()
         marker = nil
+        houseView?.remove()
+        houseView = nil
         room?.disconnect()
         room = nil
         ar = nil
@@ -171,15 +194,17 @@ final class GhostTrial: ObservableObject {
     }
 
     func resume() {
-        guard !running, let view, draft.stage != .unavailable else { return }
+        guard !running, !loading, let view, draft.stage != .unavailable else { return }
         if virtual { begin(); return }
         switch AVCaptureDevice.authorizationStatus(for: .video) {
         case .authorized:
-            let configuration = capabilities.configuration(profile: GamePreferences.shared.graphicsProfile)
-            // Riflessi ad alta gamma e profondita' filtrata non servono alla stoffa, e pesano sulla scheda grafica.
-            configuration.wantsHDREnvironmentTextures = false
-            if configuration.frameSemantics.contains(.sceneDepth) { configuration.frameSemantics.remove(.smoothedSceneDepth) }
-            view.session.run(configuration)
+            if let startMap {
+                let configuration = capabilities.playing()
+                configuration.initialWorldMap = startMap
+                view.session.run(configuration, options: [.resetTracking, .removeExistingAnchors])
+            } else {
+                view.session.run(draft.frozen ? capabilities.playing() : scanning())
+            }
             begin()
         case .notDetermined:
             Task { [weak self] in
@@ -191,6 +216,207 @@ final class GhostTrial: ObservableObject {
             draft.message = "Consenti l’accesso alla fotocamera nelle Impostazioni di iOS."
             publish()
         }
+    }
+
+    private func scanning() -> ARWorldTrackingConfiguration {
+        let configuration = capabilities.configuration(profile: GamePreferences.shared.graphicsProfile)
+        // Riflessi ad alta gamma e profondita' filtrata non servono alla stoffa, e pesano sulla scheda grafica.
+        configuration.wantsHDREnvironmentTextures = false
+        if configuration.frameSemantics.contains(.sceneDepth) { configuration.frameSemantics.remove(.smoothedSceneDepth) }
+        return configuration
+    }
+
+    private func showReconstruction(in view: ARView) {
+        view.environment.sceneUnderstanding.options = [.occlusion, .collision]
+        view.debugOptions.insert(.showSceneUnderstanding)
+    }
+
+    // MARK: - Casa
+
+    private func loadHouse() {
+        loading = true
+        draft.stage = .relocating
+        draft.message = "Carico la casa salvata…"
+        Task { [weak self] in
+            let loaded = await Task.detached(priority: .userInitiated) { () -> (record: HouseRecord, mesh: HouseMesh, plan: FloorPlan, routes: HouseRoutes)? in
+                guard let saved = try? HouseRecord.read() else { return nil }
+                let plan = FloorPlan(mesh: saved.mesh, floor: saved.record.floor, walls: saved.record.walls)
+                return (saved.record, saved.mesh, plan, HouseRoutes(plan: plan))
+            }.value
+            guard let self, let view = self.view else { return }
+            let built = HouseView(view: view)
+            guard let loaded,
+                  let map = try? NSKeyedUnarchiver.unarchivedObject(ofClass: ARWorldMap.self, from: loaded.record.map),
+                  (try? await built.build(loaded.mesh)) != nil else {
+                built.remove()
+                self.loading = false
+                self.startOver(message: "La casa salvata non si legge più: va mappata di nuovo.")
+                return
+            }
+            guard self.view === view else { built.remove(); return }
+            self.houseView = built
+            self.house = loaded.mesh
+            self.plan = loaded.plan
+            self.routes = loaded.routes
+            self.floor = loaded.record.floor
+            self.knownWalls = loaded.record.walls
+            self.savedLayout = HouseRecord.Layout(gates: loaded.record.gates, crates: loaded.record.crates)
+            self.startMap = map
+            self.loading = false
+            self.draft.frozen = true
+            self.draft.area = Int(loaded.record.area.rounded())
+            self.draft.message = "Inquadra lentamente una stanza già mappata."
+            self.publish()
+            self.resume()
+        }
+    }
+
+    /// Il telefono si e' ritrovato nella casa salvata.
+    private func relocated() {
+        startMap = nil
+        linked = true
+        draft.canChoose = true
+        draft.houseSaved = true
+        for gate in savedLayout.gates.prefix(Self.maxGates) { install(gate) }
+        for crate in savedLayout.crates.prefix(Self.maxCrates) { install(crate) }
+        haptics.play(.bonus)
+        if gates.isEmpty {
+            draft.stage = .scanning
+            draft.message = "Casa riconosciuta. Scegli da dove entreranno."
+        } else {
+            draft.stage = .ready
+            draft.message = "Casa riconosciuta. Libera lo spazio attorno a te e non correre."
+        }
+    }
+
+    /// Lascia perdere la casa salvata, che resta sul telefono, e mappa da capo.
+    func startOver(message: String = "Inquadra lentamente il pavimento, le pareti e la porta.") {
+        guard !virtual, !loading, let view else { return }
+        clearMatch()
+        clearLayout()
+        houseView?.remove()
+        houseView = nil
+        house = nil
+        plan = nil
+        routes = nil
+        floor = nil
+        knownWalls = []
+        walls = []
+        startMap = nil
+        linked = false
+        draft.frozen = false
+        draft.houseSaved = false
+        draft.canChoose = false
+        draft.area = 0
+        draft.stage = .scanning
+        draft.message = message
+        showReconstruction(in: view)
+        if running {
+            view.session.run(scanning(), options: [.resetTracking, .removeExistingAnchors, .resetSceneReconstruction])
+        }
+        publish()
+        resume()
+    }
+
+    /// Riaccende il LiDAR per aggiungere stanze a quelle gia' mappate.
+    func expandMap() {
+        guard draft.frozen, [.ready, .lost, .scanning].contains(draft.stage), let view else { return }
+        clearMatch()
+        draft.frozen = false
+        draft.houseSaved = false
+        draft.stage = .scanning
+        draft.message = "Cammina piano nelle altre stanze, con le porte interne aperte."
+        showReconstruction(in: view)
+        view.session.run(scanning())
+        publish()
+    }
+
+    /// Finito di aggiungere stanze, con gli ingressi gia' scelti.
+    func finishScan() {
+        guard draft.stage == .scanning, !gates.isEmpty else { return }
+        view?.debugOptions.remove(.showSceneUnderstanding)
+        settle()
+        publish()
+    }
+
+    /// Dalla ricostruzione alla mappa di gioco. Da qui in poi il LiDAR puo' riposare.
+    private func freeze() async -> Bool {
+        guard let view, let floor = gates.first?.center.y else { return false }
+        let fresh: [(vertices: [SIMD3<Float>], indices: [UInt32])]
+        if virtual {
+            fresh = VirtualRoom.chunks
+        } else {
+            guard let frame = view.session.currentFrame else { return false }
+            fresh = HouseView.chunks(frame.anchors)
+        }
+        let old = house
+        let bases = knownWalls + walls
+        let made = await Task.detached(priority: .userInitiated) { () -> (mesh: HouseMesh, plan: FloorPlan, routes: HouseRoutes) in
+            var mesh = HouseMesh(chunks: fresh)
+            if var known = old {
+                known.merge(mesh)
+                mesh = known
+            }
+            let plan = FloorPlan(mesh: mesh, floor: floor, walls: bases)
+            return (mesh, plan, HouseRoutes(plan: plan))
+        }.value
+        guard self.view === view, !made.mesh.isEmpty else { return false }
+        if !virtual {
+            let built = HouseView(view: view)
+            guard (try? await built.build(made.mesh)) != nil, self.view === view else { built.remove(); return false }
+            houseView?.remove()
+            houseView = built
+            view.environment.sceneUnderstanding.options = []
+            view.debugOptions.remove(.showSceneUnderstanding)
+            if running { view.session.run(capabilities.playing()) }
+            draft.frozen = true
+            draft.area = Int(made.plan.freeArea.rounded())
+        }
+        house = made.mesh
+        plan = made.plan
+        routes = made.routes
+        knownWalls = bases
+        walls = []
+        return true
+    }
+
+    func saveHouse() {
+        guard !virtual, !gates.isEmpty, [.ready, .lost].contains(draft.stage), let view else { return }
+        clearMatch()
+        draft.stage = .preparing
+        draft.message = "Salvo la casa…"
+        publish()
+        Task { [weak self] in
+            do {
+                // Prima di spegnere il LiDAR: dopo, ARKit potrebbe giudicare la mappa meno completa.
+                let map = try await ScanEnvironment.capture(session: view.session)
+                guard let self else { return }
+                if !self.draft.frozen { guard await self.freeze() else { throw ScanStorageError.unavailable } }
+                guard let house = self.house, let plan = self.plan else { throw ScanStorageError.unavailable }
+                let walls = self.knownWalls, gates = self.gates, crates = self.crates
+                try await Task.detached(priority: .userInitiated) {
+                    try HouseRecord(floor: plan.floor, area: plan.freeArea, walls: walls, gates: gates, crates: crates,
+                                    mesh: house.encoded(), map: map).save()
+                }.value
+                self.linked = true
+                self.draft.houseSaved = true
+                self.settle()
+                self.draft.message = "Casa salvata. La prossima volta scegli “Casa salvata” dal menu."
+                self.publish()
+            } catch {
+                guard let self, self.draft.stage == .preparing else { return }
+                self.settle()
+                self.draft.message = "Non ancora salvata: cammina qualche secondo inquadrando le stanze, poi riprova."
+                self.publish()
+            }
+        }
+    }
+
+    /// Ingressi e casse di una casa salvata si aggiornano a ogni modifica.
+    private func storeLayout() {
+        guard linked else { return }
+        let layout = HouseRecord.Layout(gates: gates, crates: crates)
+        Task.detached(priority: .utility) { try? HouseRecord.save(layout) }
     }
 
     private func begin() {
@@ -236,6 +462,7 @@ final class GhostTrial: ObservableObject {
     func resetLayout() {
         clearMatch()
         clearLayout()
+        storeLayout()
         draft.stage = .scanning
         draft.message = "Scegli da dove entreranno."
         publish()
@@ -268,6 +495,7 @@ final class GhostTrial: ObservableObject {
         marker?.removeFromParent()
         marker = nil
         haptics.play(.slide)
+        storeLayout()
         settle()
         publish()
     }
@@ -313,6 +541,7 @@ final class GhostTrial: ObservableObject {
                 return
             }
             install(gate)
+            storeLayout()
             settle()
         }
         haptics.play(.slide)
@@ -353,9 +582,42 @@ final class GhostTrial: ObservableObject {
     // MARK: - Partita
 
     func start() {
-        guard !gates.isEmpty, let view, [.ready, .lost].contains(draft.stage) else { return }
+        guard !gates.isEmpty, [.ready, .lost].contains(draft.stage) else { return }
         clearMatch()
-        var match = GhostMatch(level: level, gates: gates)
+        guard plan == nil || (!virtual && !draft.frozen) else { launch(); return }
+        draft.stage = .preparing
+        draft.message = "Preparo la casa…"
+        publish()
+        Task { [weak self] in
+            guard let self else { return }
+            if await self.freeze() {
+                self.launch()
+            } else if self.draft.stage == .preparing {
+                self.settle()
+                self.draft.message = "Mappa non ancora pronta: inquadra la stanza e riprova."
+                self.publish()
+            }
+        }
+    }
+
+    private func launch() {
+        guard let view, let plan else { return }
+        // Da un ingresso che la mappa non collega non arriverebbe mai nessuno.
+        let eye = (room?.cameraMatrix ?? view.cameraTransform.matrix).columns.3
+        routes?.aim(at: [eye.x, eye.z])
+        let usable = gates.filter { gate in
+            let inside = gate.center + gate.normal * Ghost.emergeDepth
+            return routes?.distance(from: [inside.x, inside.z]) != nil
+        }
+        guard !usable.isEmpty else {
+            settle()
+            draft.message = "Nessun ingresso è collegato a dove sei: amplia la mappa inquadrando pavimento e porte interne."
+            publish()
+            return
+        }
+        // In una casa intera la cassa puo' essere due stanze piu' in la', e non si deve correre.
+        let interval = plan.freeArea > 35 && !virtual ? GhostMatch.wavePause + 10 : GhostMatch.wavePause
+        var match = GhostMatch(level: level, gates: usable, interval: interval)
         #if DEBUG && targetEnvironment(simulator)
         let arguments = ProcessInfo.processInfo.arguments
         if arguments.contains("-LateWave") { match = GhostMatch(level: level, gates: gates, money: 5_000, skipping: 4) }
@@ -382,11 +644,6 @@ final class GhostTrial: ObservableObject {
         shown = [Int](repeating: 0, count: created.count)
         screamVisual = ScreamVisual(view: view)
         self.match = match
-        memory = FloorMemory()
-        memory.explore(from: gates.map { gate in
-            let inside = gate.center + gate.normal * Ghost.emergeDepth
-            return [inside.x, inside.z]
-        })
         clothSteps = 0
         meter = FrameMeter()
         draft.report = ""
@@ -396,7 +653,8 @@ final class GhostTrial: ObservableObject {
         nextMoan = now + 0.4
         clock = SimulationClock()
         draft.stage = .playing
-        draft.message = "Stanno arrivando…"
+        draft.message = usable.count == gates.count ? "Stanno arrivando…"
+            : "Stanno arrivando. \(gates.count - usable.count) ingressi restano chiusi: la mappa non li collega."
         publish()
     }
 
@@ -406,6 +664,7 @@ final class GhostTrial: ObservableObject {
         for visual in visuals { visual.remove() }
         visuals = []
         shown = []
+        away = []
         screamVisual?.remove()
         screamVisual = nil
         #if targetEnvironment(simulator)
@@ -591,12 +850,19 @@ final class GhostTrial: ObservableObject {
         } else if let frame = view.session.currentFrame, case .normal = frame.camera.trackingState {
             ar?.refresh(frame)
             tracking = true
-            if now >= nextSurvey {
+            if draft.stage == .relocating { relocated() }
+            if !draft.frozen && now >= nextSurvey {
                 nextSurvey = now + 0.5
                 survey(frame)
             }
         } else {
             tracking = false
+            if draft.stage == .relocating {
+                searching += seconds
+                if searching > 20 {
+                    draft.message = "Non la riconosco ancora. Accendi la luce e vai dove avevi iniziato la mappa."
+                }
+            }
         }
         draft.tracking = tracking
         if draft.stage == .playing && draft.panel == nil {
@@ -609,6 +875,10 @@ final class GhostTrial: ObservableObject {
         let camera = room?.cameraMatrix ?? view.cameraTransform.matrix
         audio.updateListener(camera)
         if [.firstEdge, .secondEdge, .crate].contains(draft.stage) { updateMarker(in: view) }
+        if now >= nextCover {
+            nextCover = now + 0.5
+            houseView?.update(player: [camera.columns.3.x, camera.columns.3.y, camera.columns.3.z])
+        }
         if steps > 0 { advance(steps: steps, camera: camera) }
         publish()
     }
@@ -627,15 +897,17 @@ final class GhostTrial: ObservableObject {
 
         guard var match, let world, let floor = gates.first?.center.y else { return }
         let started = ContinuousClock.now
-        let ground: (SIMD2<Float>) -> FloorKind = { [self] in survey($0, floor: floor, world: world) }
-        memory.refresh(limit: match.phase == .pause ? 40 : 16, now: now, query: ground)
+        routes?.aim(at: [player.x, player.z])
+        let paths = routes
         for _ in 0..<steps {
             let events = match.update(dt, player: player, sight: { world.clear($0, player) },
                                       reach: { world.raycast(origin: $0, direction: $1, length: $2) ?? $2 },
-                                      wall: { memory.kind($0, now: now, query: ground) == .wall },
+                                      wall: { floorKind($0) == .wall },
+                                      visible: { simd_distance($0, player) < HouseView.sight && world.clear(player, $0) },
+                                      guide: { paths?.next(from: $0) },
                                       blocked: { point in
                 if crates.contains(where: { hypot($0.position.x - point.x, $0.position.z - point.y) < 0.45 }) { return true }
-                return memory.kind(point, now: now, query: ground) != .free
+                return floorKind(point) != .free
             })
             for event in events { react(to: event, in: match) }
             guard draft.stage == .playing else { continue }
@@ -662,20 +934,31 @@ final class GhostTrial: ObservableObject {
         // Chi e' appena entrato prende in prestito un lenzuolo gia' pronto.
         let horde = match.horde
         for slot in visuals.indices {
-            guard let ghost = horde.slots[slot] else { visuals[slot].root.isEnabled = false; continue }
-            guard shown[slot] != horde.serials[slot] else { continue }
+            guard let ghost = horde.slots[slot] else {
+                visuals[slot].root.isEnabled = false
+                away.remove(slot)
+                continue
+            }
+            let entered = shown[slot] != horde.serials[slot]
             shown[slot] = horde.serials[slot]
+            if ghost.remote {
+                away.insert(slot)
+                visuals[slot].root.isEnabled = false
+                continue
+            }
+            guard entered || away.contains(slot) else { continue }
+            away.remove(slot)
             let origin = gates.firstIndex { $0.center == ghost.gate.center } ?? 0
-            var cloth = resting[origin]
+            var cloth = resting[origin].carried(to: ghost.pose)
             cloth.desynchronize(Float(horde.serials[slot] * 3 + slot) * 2.3)
-            visuals[slot].recast(cloth: cloth, gate: ghost.gate, kind: ghost.kind)
+            visuals[slot].recast(cloth: cloth, gate: ghost.phase == .emerging ? ghost.gate : nil, floor: floor, kind: ghost.kind)
             visuals[slot].root.isEnabled = true
         }
         // La stoffa avanza un passo ogni due: meta' dei fantasmi per fotogramma, a turno.
         // Chi e' ancora fuori o gia' svanito non costa niente.
         let before = clothSteps
         clothSteps += steps
-        let moving = visuals.indices.filter { slot in horde.slots[slot].map { $0.phase != .gone } ?? false }
+        let moving = visuals.indices.filter { slot in horde.slots[slot].map { $0.phase != .gone && !$0.remote } ?? false }
         let due = moving.filter { (clothSteps + $0) / 2 > (before + $0) / 2 }
         var cloths = due.map { visuals[$0].cloth }
         GhostCloth.stepAll(&cloths, dt: GhostCloth.tick, poses: due.compactMap { horde.slots[$0]?.pose }, floor: floor)
@@ -717,7 +1000,8 @@ final class GhostTrial: ObservableObject {
             let local = toCamera * SIMD4<Float>(ghost.pose.world([0, 1.1, 0]), 1)
             let angle = atan2(local.x, -local.z)
             let urgent = ghost.kind == .screamer && ghost.phase == .windingUp
-            let distance = urgent ? 0 : hypot(local.x, local.z)
+            // Chi e' in un'altra stanza si segnala solo se qui non c'e' nessuno.
+            let distance = urgent ? 0 : hypot(local.x, local.z) + (ghost.remote ? 100 : 0)
             if abs(angle) > 0.5, distance < hidden?.distance ?? .infinity { hidden = (angle, distance) }
         }
         draft.bearing = hidden.map { Double($0.angle) }
@@ -810,42 +1094,26 @@ final class GhostTrial: ObservableObject {
         trigger = false
         draft.report = meter.summary + (virtual ? "" : " · nitidezza \(sharpness.label)")
             + " · calore \(ProcessInfo.processInfo.thermalState.rawValue)/3"
+        if !virtual, let format = view?.session.configuration?.videoFormat {
+            draft.report += " · camera \(format.framesPerSecond)"
+        }
     }
 
-    /// Cosa c'e' in un punto del pavimento. Dove il LiDAR non ha visto niente sotto i piedi
-    /// si e' fuori dalla stanza: li' un fantasma non deve poter camminare.
-    private func survey(_ place: SIMD2<Float>, floor: Float, world: any WorldQueries) -> FloorKind {
-        // Raggio stretto, o una porta di 70 cm sembrerebbe chiusa.
-        func touches(_ height: Float) -> Bool { world.overlaps([place.x, floor + height, place.y], radius: 0.18) }
-        // Davanti al proprio ingresso telaio e tende arrivano in alto, ma non sono un muro.
+    /// Cosa c'e' in un punto del pavimento, secondo la pianta. Davanti al proprio ingresso telaio e
+    /// tende arrivano in alto, ma non sono un muro.
+    private func floorKind(_ place: SIMD2<Float>) -> FloorKind {
+        let kind = plan?.kind(place) ?? .free
+        guard kind == .wall else { return kind }
         let threshold = gates.contains { gate in
             let offset = SIMD3<Float>(place.x, gate.center.y, place.y) - gate.center
             let ahead = simd_dot(offset, gate.normal)
             return ahead > 0 && ahead < 0.95 && simd_length(offset - gate.normal * ahead) < gate.width / 2
         }
-        // Sopra i mobili arrivano solo le pareti.
-        let tall = touches(1.75)
-        if tall && !threshold { return .wall }
-        if !threshold {
-            let around: [SIMD2<Float>] = [[0, 0], [0.25, 0], [-0.25, 0], [0, 0.25], [0, -0.25]]
-            let grounded = around.contains { step in
-                world.raycast(origin: [place.x + step.x, floor + 1.75, place.y + step.y], direction: [0, -1, 0], length: 2.2) != nil
-            }
-            if !grounded { return .wall }
-        }
-        // Due quote: sopra i tavolini bassi e all'altezza del petto.
-        guard tall || touches(0.62) || touches(1.25) else { return .free }
-        // Sotto uno specchio o una finestra la parete e' bassa e sembrerebbe un mobile.
-        let lowWall = !threshold && walls.contains { wall in
-            let along = wall.b - wall.a
-            let t = min(1, max(0, simd_dot(place - wall.a, along) / max(simd_length_squared(along), 1e-6)))
-            return simd_distance(place, wall.a + along * t) < 0.15
-        }
-        return lowWall ? .wall : .furniture
+        return threshold ? .furniture : .wall
     }
 
     /// La base di una parete: gli estremi orizzontali del piano.
-    private static func footprint(_ plane: ARPlaneAnchor) -> (a: SIMD2<Float>, b: SIMD2<Float>)? {
+    private static func footprint(_ plane: ARPlaneAnchor) -> FloorPlan.Wall? {
         let extent = plane.planeExtent
         let turn = simd_quatf(angle: extent.rotationOnYAxis, axis: [0, 1, 0])
         let corners = [(Float(-1), Float(-1)), (-1, 1), (1, -1), (1, 1)].map { x, z -> SIMD2<Float> in
@@ -857,19 +1125,33 @@ final class GhostTrial: ObservableObject {
         let side = SIMD2<Float>(-normal.z, normal.x)
         guard simd_length(side) > 0.5 else { return nil }
         let sorted = corners.sorted { simd_dot($0, side) < simd_dot($1, side) }
-        return (sorted[0], sorted[3])
+        return FloorPlan.Wall(a: sorted[0], b: sorted[3])
+    }
+
+    /// Il contorno di un piano, non il rettangolo che lo contiene: in una casa a L sarebbe il doppio.
+    private static func area(_ plane: ARPlaneAnchor) -> Float {
+        let points = plane.geometry.boundaryVertices
+        guard points.count > 2 else { return 0 }
+        var sum: Float = 0
+        for index in points.indices {
+            let a = points[index], b = points[(index + 1) % points.count]
+            sum += a.x * b.z - b.x * a.z
+        }
+        return abs(sum) / 2
     }
 
     /// Pavimento e quantita' di stanza ricostruita, due volte al secondo.
     private func survey(_ frame: ARFrame) {
         var meshes = 0
         var measured: Float?
-        var found: [(a: SIMD2<Float>, b: SIMD2<Float>)] = []
+        var found: [FloorPlan.Wall] = []
+        var area: Float = 0
         for anchor in frame.anchors {
             if anchor is ARMeshAnchor {
                 meshes += 1
             } else if let plane = anchor as? ARPlaneAnchor, plane.alignment == .horizontal, plane.classification == .floor {
                 measured = min(measured ?? .infinity, plane.transform.columns.3.y)
+                area += Self.area(plane)
             } else if let plane = anchor as? ARPlaneAnchor, plane.alignment == .vertical, plane.classification == .wall,
                       let base = Self.footprint(plane) {
                 found.append(base)
@@ -882,9 +1164,12 @@ final class GhostTrial: ObservableObject {
         // o un tavolo sotto il telefono diventerebbe il pavimento.
         if let measured { floor = measured }
         else if let below { floor = min(floor ?? .infinity, below) }
+        draft.area = Int(area.rounded())
         guard draft.stage == .scanning else { return }
+        // Aggiungendo stanze gli ingressi ci sono gia', e il messaggio pure.
+        guard gates.isEmpty else { draft.canChoose = true; return }
         draft.canChoose = meshes >= 3 && floor.map { c.y - $0 > 0.7 } == true
-        draft.message = draft.canChoose ? "Stanza rilevata. Continua a inquadrare o scegli l’ingresso."
+        draft.message = draft.canChoose ? "Stanza rilevata. Scegli l’ingresso, o continua nelle altre stanze con le porte interne aperte."
             : "Inquadra lentamente il pavimento, le pareti e la porta."
     }
 

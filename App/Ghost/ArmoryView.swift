@@ -41,12 +41,20 @@ private struct SteadyButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View { configuration.label.opacity(configuration.isPressed ? 0.7 : 1) }
 }
 
+/// L'acquisto in attesa di un si': niente si paga con un tocco solo.
+private enum Pending: Equatable {
+    case weapon(WeaponKind)
+    case refill(WeaponKind)
+    case upgrade(WeaponKind, WeaponUpgrade)
+}
+
 /// Zaino e cassa: a sinistra le armi, a destra quella scelta con caratteristiche e pezzi.
 /// La stessa vista per entrambi, perche' le stesse informazioni stiano sempre nello stesso posto.
 struct ArmoryView: View {
     @ObservedObject var trial: GhostTrial
     let shop: Bool
     @State private var chosen: WeaponKind?
+    @State private var pending: Pending?
     private let ice = Color(red: 0.72, green: 0.90, blue: 1)
 
     private var state: GhostTrialState { trial.state }
@@ -54,6 +62,10 @@ struct ArmoryView: View {
     private var kind: WeaponKind { chosen ?? state.weapon }
     private var owned: Bool { state.owned.contains(kind) }
     private var mounted: Set<WeaponUpgrade> { state.upgrades[kind] ?? [] }
+    /// L'arma che se ne va comprandone un'altra a zaino pieno: la pistola di partenza non si tocca.
+    private var replaced: WeaponKind? {
+        state.owned.count > Arsenal.bought ? (state.weapon == .p9 ? state.owned[1] : state.weapon) : nil
+    }
 
     var body: some View {
         ZStack {
@@ -66,6 +78,73 @@ struct ArmoryView: View {
                     detail
                 }
             }.padding(.horizontal, 14).padding(.top, 10).padding(.bottom, 4)
+                // VoiceOver e le prove non devono raggiungere quello che sta sotto la domanda.
+                .accessibilityHidden(pending != nil)
+            if let pending { confirmation(pending) }
+        }
+        // Chiusa la cassa, la domanda non deve ricomparire alla prossima apertura.
+        .onDisappear { pending = nil }
+    }
+
+    // MARK: - Conferma
+
+    /// Un riquadro nostro e non un avviso di sistema: quello stona col gioco.
+    private func confirmation(_ item: Pending) -> some View {
+        let cost = price(of: item)
+        return ZStack {
+            // Toccare fuori vale come No: e' la scelta che non costa niente.
+            Color.black.opacity(0.72).ignoresSafeArea()
+                .contentShape(Rectangle()).onTapGesture { pending = nil }
+            VStack(spacing: 12) {
+                Text(question(item)).font(.title3.weight(.bold)).multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text("Costa \(cost) € · te ne restano \(state.money - cost) €")
+                    .font(.subheadline.monospacedDigit()).foregroundStyle(.yellow)
+                if case .weapon = item, let replaced {
+                    Text("Prende il posto di \(replaced.label), pezzi compresi").font(.footnote).foregroundStyle(.orange)
+                        .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+                }
+                HStack(spacing: 12) {
+                    answer("No", id: "purchase.no", highlighted: false) { pending = nil }
+                    answer("Sì", id: "purchase.yes", highlighted: true) { confirm(item) }
+                }
+            }
+            .padding(20).frame(width: 380)
+            .background(Color(red: 0.10, green: 0.13, blue: 0.17), in: RoundedRectangle(cornerRadius: 14))
+            .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(ice.opacity(0.5), lineWidth: 1.5))
+        }
+    }
+
+    private func answer(_ title: String, id: String, highlighted: Bool, perform: @escaping () -> Void) -> some View {
+        Button(action: perform) {
+            Text(title).font(.headline)
+                .frame(maxWidth: .infinity, minHeight: 50)
+                .foregroundStyle(highlighted ? Color.black : Color.white)
+                .background(highlighted ? ice : Color.white.opacity(0.15), in: RoundedRectangle(cornerRadius: 11))
+        }.buttonStyle(SteadyButtonStyle()).accessibilityIdentifier(id)
+    }
+
+    private func question(_ item: Pending) -> String {
+        switch item {
+        case .weapon(let weapon): "Vuoi comprare \(weapon.label)?"
+        case .refill(let weapon): "Vuoi comprare le munizioni per \(weapon.label)?"
+        case .upgrade(let weapon, let upgrade): "Vuoi comprare \(upgrade.title(weapon)) per \(weapon.label)?"
+        }
+    }
+
+    private func price(of item: Pending) -> Int {
+        switch item {
+        case .weapon(let weapon): GhostShop.price(weapon)
+        case .refill(let weapon): GhostShop.refillPrice(weapon)
+        case .upgrade(let weapon, let upgrade): GhostShop.price(upgrade, on: weapon)
+        }
+    }
+
+    private func confirm(_ item: Pending) {
+        pending = nil
+        switch item {
+        case .weapon(let weapon), .refill(let weapon): trial.buy(weapon)
+        case .upgrade(let weapon, let upgrade): trial.upgrade(weapon, with: upgrade)
         }
     }
 
@@ -185,13 +264,12 @@ struct ArmoryView: View {
     @ViewBuilder private var command: some View {
         if !owned {
             let price = GhostShop.price(kind)
-            let replaced = state.owned.count > Arsenal.bought ? (state.weapon == .p9 ? state.owned[1] : state.weapon) : nil
             VStack(spacing: 3) {
                 if let replaced {
                     Text("Prende il posto di \(replaced.label), pezzi compresi").font(.caption2).foregroundStyle(.orange)
                         .lineLimit(1).minimumScaleFactor(0.7)
                 }
-                button("Compra · \(price) €", id: "shop.buy", enabled: state.money >= price) { trial.buy(kind) }
+                button("Compra · \(price) €", id: "shop.buy", enabled: state.money >= price) { pending = .weapon(kind) }
             }
         } else {
             HStack(spacing: 8) {
@@ -199,7 +277,7 @@ struct ArmoryView: View {
                     let full = state.stocked.contains(kind)
                     let price = GhostShop.refillPrice(kind)
                     button(full ? "Colpi al completo" : "Munizioni · \(price) €", id: "shop.refill",
-                           enabled: !full && state.money >= price) { trial.buy(kind) }
+                           enabled: !full && state.money >= price) { pending = .refill(kind) }
                 }
                 if kind != state.weapon {
                     button("Impugna", id: "armory.equip", enabled: true) { trial.equip(kind) }
@@ -231,7 +309,7 @@ struct ArmoryView: View {
         let has = mounted.contains(upgrade)
         let price = GhostShop.price(upgrade, on: kind)
         let enabled = shop && owned && !has && state.money >= price
-        return Button { trial.upgrade(kind, with: upgrade) } label: {
+        return Button { pending = .upgrade(kind, upgrade) } label: {
             VStack(spacing: 2) {
                 Text(upgrade.title(kind)).font(.caption2.weight(.bold)).lineLimit(1).minimumScaleFactor(0.6)
                     .frame(maxWidth: .infinity, alignment: .leading)

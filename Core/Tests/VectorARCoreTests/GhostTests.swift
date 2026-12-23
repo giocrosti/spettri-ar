@@ -185,39 +185,6 @@ final class GhostTests: XCTestCase {
         XCTAssertTrue(slapped)
     }
 
-    func testFloorMemoryAsksTheRoomOnce() {
-        var memory = FloorMemory()
-        var asked = 0
-        let query: (SIMD2<Float>) -> FloorKind = { point in asked += 1; return point.x > 1 ? .wall : .free }
-        XCTAssertEqual(memory.kind([0.51, 2], now: 0, query: query), .free)
-        XCTAssertEqual(memory.kind([0.49, 2.02], now: 1, query: query), .free)
-        XCTAssertEqual(asked, 1)
-        XCTAssertEqual(memory.kind([1.5, 2], now: 1, query: query), .wall)
-        // Scaduta: risponde subito con quello che sa e la rinnova dopo.
-        XCTAssertEqual(memory.kind([0.5, 2], now: 6, query: query), .free)
-        XCTAssertEqual(asked, 2)
-        memory.refresh(limit: 5, now: 6, query: query)
-        XCTAssertEqual(asked, 3)
-        XCTAssertEqual(memory.kind([.nan, 0], now: 6, query: query), .wall)
-        XCTAssertEqual(asked, 3)
-    }
-
-    /// Conosce la stanza un po' per volta e non va oltre i muri.
-    func testFloorMemoryExploresWithinTheWalls() {
-        var memory = FloorMemory()
-        var farthest: Float = 0
-        let query: (SIMD2<Float>) -> FloorKind = { point in
-            farthest = max(farthest, abs(point.x), abs(point.y))
-            return max(abs(point.x), abs(point.y)) > 0.95 ? .wall : .free
-        }
-        memory.explore(from: [[0, 0]])
-        memory.refresh(limit: 10, now: 0, query: query)
-        XCTAssertEqual(memory.queries, 10)
-        for _ in 0..<100 { memory.refresh(limit: 10, now: 0, query: query) }
-        XCTAssertGreaterThan(memory.queries, 19 * 19)
-        XCTAssertLessThan(farthest, 1.05)
-    }
-
     /// Voltarsi a destra deve portare la visuale a destra, comunque si tenga il telefono.
     func testGyroFollowsTheScreenInEveryOrientation() {
         // In orizzontale col lato basso a destra, la X del telefono punta in alto.

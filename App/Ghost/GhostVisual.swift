@@ -150,10 +150,12 @@ final class GhostVisual {
 
     /// Rimette in scena lo stesso lenzuolo per un altro fantasma: crearne uno a ogni
     /// ingresso fermerebbe il gioco proprio mentre qualcosa sta entrando.
-    func recast(cloth next: GhostCloth, gate: GhostGate, kind: GhostKind) {
+    /// Senza `gate` compare gia' dentro casa, tutto intero.
+    func recast(cloth next: GhostCloth, gate: GhostGate?, floor: Float, kind: GhostKind) {
         cloth = next
         threshold = gate
-        floor = gate.center.y
+        self.floor = floor
+        if gate == nil { show(next.triangles) }
         holes = []
         lit = true
         mouthOpen = 0

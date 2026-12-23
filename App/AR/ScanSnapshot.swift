@@ -90,4 +90,17 @@ struct ScanCapabilities {
         }
         return config
     }
+
+    /// Con la casa gia' mappata bastano posizione e luce: niente LiDAR, niente piani. Il formato resta
+    /// a 60 immagini anche a telefono caldo: a 30 il gioco si vedeva a scatti per tutta la partita.
+    func playing() -> ARWorldTrackingConfiguration {
+        let config = ARWorldTrackingConfiguration()
+        config.environmentTexturing = .automatic
+        config.wantsHDREnvironmentTextures = false
+        let calm = DevicePerformance.thermal == .critical || ProcessInfo.processInfo.isLowPowerModeEnabled
+        if let format = ARWorldTrackingConfiguration.supportedVideoFormats.last(where: { $0.framesPerSecond == (calm ? 30 : 60) }) {
+            config.videoFormat = format
+        }
+        return config
+    }
 }

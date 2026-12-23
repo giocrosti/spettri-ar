@@ -3,7 +3,7 @@ import UIKit
 import VectorARCore
 import simd
 
-struct GhostCrate: Equatable {
+struct GhostCrate: Equatable, Codable, Sendable {
     static let size = SIMD3<Float>(0.62, 0.36, 0.38)
     /// Distanza da cui si puo' aprire, in orizzontale.
     static let reach: Float = 1.5

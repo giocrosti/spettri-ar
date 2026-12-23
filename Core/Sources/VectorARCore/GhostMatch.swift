@@ -37,11 +37,14 @@ public struct GhostMatch: Sendable {
     /// Per le prove automatiche, che su una macchina lenta morirebbero prima di sparare.
     public var harmless = false
     private var screamCount = 0
+    private let interval: Float
 
-    public init(level: GhostLevel, gates: [GhostGate], money: Int = GhostMatch.startingMoney, skipping: Int = 0) {
+    public init(level: GhostLevel, gates: [GhostGate], money: Int = GhostMatch.startingMoney, skipping: Int = 0,
+                interval: Float = GhostMatch.wavePause) {
         self.level = level
         self.gates = gates
         self.money = money
+        self.interval = interval
         wave = max(0, skipping)
         countdown = Self.firstPause
         // Un'orda senza ingressi e' gia' finita: tiene il posto fino alla prima ondata.
@@ -52,6 +55,8 @@ public struct GhostMatch: Sendable {
     public mutating func update(_ dt: Float, player: SIMD3<Float>, sight: (SIMD3<Float>) -> Bool,
                                 reach: (SIMD3<Float>, SIMD3<Float>, Float) -> Float,
                                 wall: (SIMD2<Float>) -> Bool = { _ in false },
+                                visible: (SIMD3<Float>) -> Bool = { _ in true },
+                                guide: (SIMD2<Float>) -> SIMD2<Float>? = { _ in nil },
                                 blocked: (SIMD2<Float>) -> Bool) -> [Event] {
         guard dt.isFinite, dt > 0 else { return [] }
         var events: [Event] = []
@@ -66,7 +71,8 @@ public struct GhostMatch: Sendable {
         }
         if phase != .lost { health.update(dt) }
 
-        for (slot, event) in horde.update(dt, player: player, sight: sight, wall: wall, blocked: blocked) {
+        for (slot, event) in horde.update(dt, player: player, sight: sight, wall: wall, visible: visible, guide: guide,
+                                                blocked: blocked) {
             events.append(.ghost(slot: slot, event))
             switch event {
             case .slap(let damage): hurt(damage)
@@ -104,7 +110,7 @@ public struct GhostMatch: Sendable {
             money += bonus
             health.restore()
             phase = .pause
-            countdown = Self.wavePause
+            countdown = interval
             events.append(.waveCleared(wave, bonus: bonus))
         }
         return events

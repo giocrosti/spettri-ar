@@ -3,8 +3,8 @@ import simd
 
 /// Porta o finestra scelta dal giocatore. Si definisce mirando i due stipiti:
 /// il vetro e un vano aperto non danno al LiDAR una superficie affidabile.
-public struct GhostGate: Sendable, Equatable {
-    public enum Kind: String, CaseIterable, Sendable { case door, window }
+public struct GhostGate: Sendable, Equatable, Codable {
+    public enum Kind: String, CaseIterable, Codable, Sendable { case door, window }
 
     public let kind: Kind
     /// Centro del varco, alla quota del pavimento.
@@ -31,6 +31,12 @@ public struct GhostGate: Sendable, Equatable {
         self.width = width
         center = SIMD3<Float>(middle.x, floor, middle.z)
         sill = kind == .door ? 0 : min(1.1, max(0, middle.y - floor - 0.9))
+    }
+
+    /// Un salvataggio rovinato non deve portare in partita numeri senza senso.
+    public var isValid: Bool {
+        let values = [center.x, center.y, center.z, normal.x, normal.y, normal.z, width, sill]
+        return values.allSatisfy(\.isFinite) && (0.35...3.5).contains(width) && abs(simd_length(normal) - 1) < 0.01
     }
 
     /// Positivo dentro la stanza.
@@ -85,6 +91,7 @@ public struct Ghost: Sendable {
     private var hands = SIMD3<Float>(0.30, 0.95, 0.20)
     private var flinch: Float = 0
     private var age: Float = 0
+    private var bornAt: Float = 0
     private var route: [SIMD2<Float>] = []
     private var nextPlan: Float = 0
     private var withoutRoute: Float = 0
@@ -93,11 +100,21 @@ public struct Ghost: Sendable {
     private var insideFurniture = false
     /// La strada trovata arriva davvero al giocatore.
     private var complete = false
+    private var guided = false
     private var unreachable: Float = 0
     private var phased: Float = 0
     /// Dove si trovava l'ultima volta che ha fatto strada davvero.
     private var milestone: SIMD2<Float>
     private var sinceMilestone: Float = 0
+    /// Lontano e fuori vista: segue la strada piu' breve della casa, senza stoffa ne' controlli fini.
+    public private(set) var remote = false
+    private var unseen: Float = 0
+    private var nextLook: Float = 0
+
+    /// Chi e' fuori vista si sbriga: attraversare mezza casa al passo lascerebbe vuota l'ondata.
+    public static let remotePace: Float = 1.6
+    /// Entro questa distanza valgono sempre le regole di vicinato, vista o no.
+    private static let vicinity: Float = 3
 
     public static let emergeDepth: Float = 0.65
     public static let waitingGap: Float = 0.6
@@ -109,6 +126,7 @@ public struct Ghost: Sendable {
         self.gate = gate
         self.side = side
         age = offset
+        bornAt = offset
         self.tuning = tuning
         floor = gate.center.y
         health = tuning.health
@@ -145,6 +163,7 @@ public struct Ghost: Sendable {
     /// compagni da cui tenersi scostato. `wall` dice dove non si passa mai, neppure da fantasmi.
     public mutating func update(_ dt: Float, player: SIMD3<Float>, mayAttack: Bool = true, others: [SIMD2<Float>] = [],
                                 sight: Bool = true, wall: (SIMD2<Float>) -> Bool = { _ in false },
+                                guide: (SIMD2<Float>) -> SIMD2<Float>? = { _ in nil },
                                 blocked: (SIMD2<Float>) -> Bool) -> [GhostEvent] {
         guard dt.isFinite, dt > 0, phase != .gone else { return [] }
         var events: [GhostEvent] = []
@@ -167,7 +186,9 @@ public struct Ghost: Sendable {
             let apart = separation(from: others, toward: toward) * (mayAttack ? 0.35 : 1)
             let ring = tuning.attackDistance + Self.waitingGap
             var lost = false
-            if kind == .screamer {
+            if remote {
+                lost = roam(dt, guide: guide)
+            } else if kind == .screamer {
                 if mayAttack && sight && distance <= tuning.screamRange {
                     velocity = .zero
                     enter(.windingUp)
@@ -176,7 +197,7 @@ public struct Ghost: Sendable {
                     let retreat = distance < tuning.screamComfort.lowerBound ? toward * (-0.8 * tuning.speed) : .zero
                     drift(dt, wanted: apart + retreat, wall: wall, blocked: blocked)
                 } else {
-                    lost = hunt(dt, target: target, apart: apart, wall: wall, blocked: blocked)
+                    lost = hunt(dt, target: target, apart: apart, wall: wall, guide: guide, blocked: blocked)
                 }
             } else if !mayAttack && distance <= ring {
                 // Chi ha gia' colpito arretra e lascia il posto, o toccherebbe sempre a lui.
@@ -187,7 +208,7 @@ public struct Ghost: Sendable {
                 enter(.windingUp)
                 events.append(.windup)
             } else {
-                lost = hunt(dt, target: target, apart: apart, wall: wall, blocked: blocked)
+                lost = hunt(dt, target: target, apart: apart, wall: wall, guide: guide, blocked: blocked)
             }
             if lost { events.append(.lost) }
         case .windingUp:
@@ -213,6 +234,26 @@ public struct Ghost: Sendable {
         }
         if alive { animate(dt, toPlayer: toPlayer, distance: distance) }
         return events
+    }
+
+    /// Decide se per il giocatore questo fantasma c'e' gia'. `visible` risponde se un punto si vede
+    /// da dove sta il giocatore: si prova anche poco piu' avanti, o comparirebbe gia' sulla porta.
+    mutating func look(_ dt: Float, player: SIMD3<Float>, visible: (SIMD3<Float>) -> Bool,
+                       guide: (SIMD2<Float>) -> SIMD2<Float>?) {
+        nextLook -= dt
+        guard nextLook <= 0, alive else { return }
+        nextLook = 0.2
+        let distance = simd_distance(ground, SIMD2<Float>(player.x, player.z))
+        var seen = distance < Self.vicinity || visible([ground.x, floor + 1.3, ground.y])
+        if !seen && remote, let ahead = guide(ground) { seen = visible([ahead.x, floor + 1.3, ahead.y]) }
+        if seen {
+            unseen = 0
+            remote = false
+        } else {
+            unseen += 0.2
+            // Chi si e' appena visto resta vero ancora un po': potrebbe riaffacciarsi.
+            if age - bornAt < 0.3 || (unseen > 2 && distance > 5) { remote = true }
+        }
     }
 
     /// Restituisce vero se il colpo lo elimina.
@@ -286,8 +327,31 @@ public struct Ghost: Sendable {
         if may(next, wall: wall, blocked: blocked) { ground = next } else { velocity = .zero }
     }
 
+    /// Fuori vista: avanti lungo la strada della casa, senza chiedere altro.
+    private mutating func roam(_ dt: Float, guide: (SIMD2<Float>) -> SIMD2<Float>?) -> Bool {
+        phasing = false
+        route = []
+        nextPlan = age
+        sinceMilestone = 0
+        milestone = ground
+        withoutRoute = 0
+        guard let next = guide(ground) else {
+            unreachable += dt
+            return unreachable > 2
+        }
+        unreachable = 0
+        let delta = next - ground
+        let length = simd_length(delta)
+        guard length > 0.001 else { return false }
+        let step = min(length, tuning.speed * Self.remotePace * dt)
+        velocity = delta / length * tuning.speed
+        ground += delta / length * step
+        return false
+    }
+
     /// Vero quando il giocatore non si raggiunge da qui senza passare un muro.
     private mutating func hunt(_ dt: Float, target: SIMD2<Float>, apart: SIMD2<Float>, wall: (SIMD2<Float>) -> Bool,
+                               guide: (SIMD2<Float>) -> SIMD2<Float>?,
                                blocked: (SIMD2<Float>) -> Bool) -> Bool {
         if phasing {
             phased += dt
@@ -310,6 +374,13 @@ public struct Ghost: Sendable {
             route = complete || through ? found.points : []
             // Una ricerca a vuoto e' la piu' lunga: con piu' fantasmi non va ripetuta di continuo.
             nextPlan = age + (complete ? 0.6 : 1.2)
+            // Il giocatore e' in un'altra stanza: qui attorno la strada non si trova, quella della casa si'.
+            guided = false
+            if !complete && !through, let way = guide(ground) {
+                route = [way]
+                guided = true
+                nextPlan = age + 0.25
+            }
             if complete { withoutRoute = 0 }
         }
         while let next = route.first, route.count > 1, simd_distance(next, ground) < 0.18 { route.removeFirst() }
@@ -320,7 +391,7 @@ public struct Ghost: Sendable {
             sinceMilestone = 0
         }
         let stuck = sinceMilestone > 1.2 && simd_distance(ground, target) > tuning.attackDistance
-        if !complete && !phasing { withoutRoute += dt }
+        if !complete && !phasing && !guided { withoutRoute += dt }
         if phasing && (stuck || !complete) { unreachable += dt } else if complete { unreachable = 0 }
         if !phasing && (withoutRoute > 0.3 || stuck) {
             // E' un fantasma: piuttosto che restare fermo dietro un divano, lo attraversa.
@@ -356,6 +427,10 @@ public struct Ghost: Sendable {
         velocity = .zero
         route = []
         complete = false
+        guided = false
+        remote = false
+        bornAt = age
+        nextLook = 0
         phasing = false
         withoutRoute = 0
         unreachable = 0
