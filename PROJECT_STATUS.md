@@ -11,7 +11,7 @@ Scansione, fino a 4 ingressi (porte e finestre) e 3 casse, ondate crescenti a tr
 
 ## Verifiche
 
-- 0.5.0: in verifica.
+- Superate in CI sul commit `61a5a61`, lo stesso dell'IPA 0.5.0: compilazione iPhone, 178 test Core (uno saltato: misura solo con ottimizzazioni), 4 test UI sul simulatore (run 51280988979 e 51280993988).
 - Difficolta' calibrata con partite simulate, non con giocatori veri: un giocatore forte arriva circa all'ondata 9 a Normale, 6 a Difficile, 3 a Incubo.
 - 0.3.0 provata dall'utente su iPhone: nessun fantasma visibile prima della porta; 47-59 fps, scatti 1-21%, nostro calcolo 2-4 ms. Con 5 fantasmi vicini 59 fps: il sospetto e' lo sparo, non i fantasmi.
 - 0.4.0 provata dall'utente: perde all'ondata 7 a Normale e 6 a Difficile, prezzi giusti, onda troppo larga, fantasmi fermi dietro un muro. 42 fps, scatti 35%, solo il 28% di questi dopo uno sparo, calcolo 3 ms: il limite principale non e' lo sparo.
