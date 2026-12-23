@@ -242,7 +242,8 @@ final class VectorARUITests: XCTestCase {
             yes.tap()
             XCTAssertTrue(yes.waitForNonExistence(timeout: 10))
             before = name
-            app.buttons["armory.close"].tap()
+            // Un tocco sullo schermo, non sull'elemento: appena sparita la domanda l'accessibilita' non lo ritrova.
+            app.buttons["armory.close"].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
             XCTAssertTrue(crate.waitForExistence(timeout: 10))
             Thread.sleep(forTimeInterval: 2)
             capture("In mano: \(title)")
