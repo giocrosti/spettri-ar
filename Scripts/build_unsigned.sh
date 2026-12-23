@@ -47,6 +47,10 @@ if fase ui && [[ "${RUN_SIMULATOR_TESTS:-false}" == "true" ]]; then
         test 2>&1 | tee "$LOGS/simulator-tests.log" || esito=$?
     # Le schermate servono soprattutto quando qualcosa fallisce.
     xcrun xcresulttool export attachments --path "$LOGS/SimulatorTests.xcresult" --output-path "$LOGS/Screenshots"
+    # Se l'app si e' chiusa da sola, il motivo sta solo qui. Si tengono i rapporti del gioco, non quelli del Mac.
+    for rapporto in "$HOME"/Library/Logs/DiagnosticReports/VectorAR*.ips; do
+        [[ -f "$rapporto" ]] && cp "$rapporto" "$LOGS/$(basename "$rapporto" .ips)-chiusura.log"
+    done
     test "$(find "$LOGS/Screenshots" -type f -iname '*.png' | wc -l)" -ge 2
     [[ "$esito" == 0 ]] || exit "$esito"
 fi

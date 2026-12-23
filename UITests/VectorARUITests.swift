@@ -218,7 +218,7 @@ final class VectorARUITests: XCTestCase {
         XCTAssertTrue(crate.waitForExistence(timeout: 10))
         let yes = app.buttons["purchase.yes"]
         var before: String?
-        for (name, title) in [("tz9", "Fulminatore"), ("gl40", "Lanciagranate"), ("sr8", "Precisione"), ("mg5", "Mitragliatrice"), ("sg12", "Pompa")] {
+        for (name, title) in [("tz9", "Fulminatore"), ("gl40", "Lanciagranate"), ("sr8", "Precisione"), ("mg5", "Mitragliatrice"), ("sg12", "Pompa"), ("vx6", "Minigun")] {
             crate.tap()
             app.swipeInArmory(to: "armory.\(name)")
             app.buttons["armory.\(name)"].tap()
