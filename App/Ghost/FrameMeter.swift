@@ -69,7 +69,8 @@ struct FrameMeter {
 /// Abbassa la definizione dell'immagine quando il telefono non sta al passo. Scende
 /// soltanto: risalendo a meta' partita l'immagine pulserebbe.
 struct Sharpness {
-    private static let floor: CGFloat = 1.75
+    /// Sotto quattro quinti si vede sfocato e, misurato sul telefono, non si guadagna fluidita'.
+    private static let share: CGFloat = 0.8
     private static let window = 4.0
     private let full: CGFloat
     private(set) var scale: CGFloat
@@ -96,9 +97,9 @@ struct Sharpness {
         time = 0
         frames = 0
         slow = 0
-        guard bad >= 2, scale > Self.floor else { return false }
+        guard bad >= 2, scale > full * Self.share else { return false }
         bad = 0
-        scale = max(Self.floor, scale - 0.4)
+        scale = max(full * Self.share, scale - 0.3)
         return true
     }
 }

@@ -89,6 +89,8 @@ final class GhostTrial: ObservableObject {
     private var testTarget: (slot: Int, serial: Int)?
     #endif
     private var memory = FloorMemory()
+    /// Le pareti riconosciute da ARKit, viste dall'alto.
+    private var walls: [(a: SIMD2<Float>, b: SIMD2<Float>)] = []
     private var clothSteps = 0
     private var meter = FrameMeter()
     private var sharpness = Sharpness(scale: 3)
@@ -126,7 +128,7 @@ final class GhostTrial: ObservableObject {
                 publish()
                 return
             }
-            view.environment.sceneUnderstanding.options = [.occlusion, .collision, .receivesLighting]
+            view.environment.sceneUnderstanding.options = [.occlusion, .collision]
             view.debugOptions.insert(.showSceneUnderstanding)
             ar = ARWorldQueries(view: view)
         }
@@ -167,7 +169,11 @@ final class GhostTrial: ObservableObject {
         if virtual { begin(); return }
         switch AVCaptureDevice.authorizationStatus(for: .video) {
         case .authorized:
-            view.session.run(capabilities.configuration(profile: GamePreferences.shared.graphicsProfile))
+            let configuration = capabilities.configuration(profile: GamePreferences.shared.graphicsProfile)
+            // Riflessi ad alta gamma e profondita' filtrata non servono alla stoffa, e pesano sulla scheda grafica.
+            configuration.wantsHDREnvironmentTextures = false
+            if configuration.frameSemantics.contains(.sceneDepth) { configuration.frameSemantics.remove(.smoothedSceneDepth) }
+            view.session.run(configuration)
             begin()
         case .notDetermined:
             Task { [weak self] in
@@ -371,6 +377,10 @@ final class GhostTrial: ObservableObject {
         screamVisual = ScreamVisual(view: view)
         self.match = match
         memory = FloorMemory()
+        memory.explore(from: gates.map { gate in
+            let inside = gate.center + gate.normal * Ghost.emergeDepth
+            return [inside.x, inside.z]
+        })
         clothSteps = 0
         meter = FrameMeter()
         draft.report = ""
@@ -587,17 +597,15 @@ final class GhostTrial: ObservableObject {
 
         guard var match, let world, let floor = gates.first?.center.y else { return }
         let started = ContinuousClock.now
+        let ground: (SIMD2<Float>) -> FloorKind = { [self] in survey($0, floor: floor, world: world) }
+        memory.refresh(limit: match.phase == .pause ? 40 : 16, now: now, query: ground)
         for _ in 0..<steps {
             let events = match.update(dt, player: player, sight: { world.clear($0, player) },
                                       reach: { world.raycast(origin: $0, direction: $1, length: $2) ?? $2 },
+                                      wall: { memory.kind($0, now: now, query: ground) == .wall },
                                       blocked: { point in
                 if crates.contains(where: { hypot($0.position.x - point.x, $0.position.z - point.y) < 0.45 }) { return true }
-                return memory.blocked(point, now: now) { place in
-                    // Raggio stretto, o una porta di 70 cm sembrerebbe chiusa.
-                    // Due quote: sopra i tavolini bassi e all'altezza del petto.
-                    world.overlaps([place.x, floor + 0.62, place.y], radius: 0.18) ||
-                        world.overlaps([place.x, floor + 1.25, place.y], radius: 0.18)
-                }
+                return memory.kind(point, now: now, query: ground) != .free
             })
             for event in events { react(to: event, in: match) }
             guard draft.stage == .playing else { continue }
@@ -761,7 +769,7 @@ final class GhostTrial: ObservableObject {
             draft.slapSequence += 1
         case .missed:
             if draft.stage == .playing { draft.message = "Schivata!" }
-        case .gone:
+        case .gone, .lost:
             break
         }
     }
@@ -774,17 +782,70 @@ final class GhostTrial: ObservableObject {
             + " · calore \(ProcessInfo.processInfo.thermalState.rawValue)/3"
     }
 
+    /// Cosa c'e' in un punto del pavimento. Dove il LiDAR non ha visto niente sotto i piedi
+    /// si e' fuori dalla stanza: li' un fantasma non deve poter camminare.
+    private func survey(_ place: SIMD2<Float>, floor: Float, world: any WorldQueries) -> FloorKind {
+        // Raggio stretto, o una porta di 70 cm sembrerebbe chiusa.
+        func touches(_ height: Float) -> Bool { world.overlaps([place.x, floor + height, place.y], radius: 0.18) }
+        // Davanti al proprio ingresso telaio e tende arrivano in alto, ma non sono un muro.
+        let threshold = gates.contains { gate in
+            let offset = SIMD3<Float>(place.x, gate.center.y, place.y) - gate.center
+            let ahead = simd_dot(offset, gate.normal)
+            return ahead > 0 && ahead < 0.95 && simd_length(offset - gate.normal * ahead) < gate.width / 2
+        }
+        // Sopra i mobili arrivano solo le pareti.
+        let tall = touches(1.75)
+        if tall && !threshold { return .wall }
+        if !threshold {
+            let around: [SIMD2<Float>] = [[0, 0], [0.25, 0], [-0.25, 0], [0, 0.25], [0, -0.25]]
+            let grounded = around.contains { step in
+                world.raycast(origin: [place.x + step.x, floor + 1.75, place.y + step.y], direction: [0, -1, 0], length: 2.2) != nil
+            }
+            if !grounded { return .wall }
+        }
+        // Due quote: sopra i tavolini bassi e all'altezza del petto.
+        guard tall || touches(0.62) || touches(1.25) else { return .free }
+        // Sotto uno specchio o una finestra la parete e' bassa e sembrerebbe un mobile.
+        let lowWall = !threshold && walls.contains { wall in
+            let along = wall.b - wall.a
+            let t = min(1, max(0, simd_dot(place - wall.a, along) / max(simd_length_squared(along), 1e-6)))
+            return simd_distance(place, wall.a + along * t) < 0.15
+        }
+        return lowWall ? .wall : .furniture
+    }
+
+    /// La base di una parete: gli estremi orizzontali del piano.
+    private static func footprint(_ plane: ARPlaneAnchor) -> (a: SIMD2<Float>, b: SIMD2<Float>)? {
+        let extent = plane.planeExtent
+        let turn = simd_quatf(angle: extent.rotationOnYAxis, axis: [0, 1, 0])
+        let corners = [(Float(-1), Float(-1)), (-1, 1), (1, -1), (1, 1)].map { x, z -> SIMD2<Float> in
+            let local = plane.center + turn.act([x * extent.width / 2, 0, z * extent.height / 2])
+            let world = plane.transform * SIMD4<Float>(local, 1)
+            return [world.x, world.z]
+        }
+        let normal = plane.transform.columns.1
+        let side = SIMD2<Float>(-normal.z, normal.x)
+        guard simd_length(side) > 0.5 else { return nil }
+        let sorted = corners.sorted { simd_dot($0, side) < simd_dot($1, side) }
+        return (sorted[0], sorted[3])
+    }
+
     /// Pavimento e quantita' di stanza ricostruita, due volte al secondo.
     private func survey(_ frame: ARFrame) {
         var meshes = 0
         var measured: Float?
+        var found: [(a: SIMD2<Float>, b: SIMD2<Float>)] = []
         for anchor in frame.anchors {
             if anchor is ARMeshAnchor {
                 meshes += 1
             } else if let plane = anchor as? ARPlaneAnchor, plane.alignment == .horizontal, plane.classification == .floor {
                 measured = min(measured ?? .infinity, plane.transform.columns.3.y)
+            } else if let plane = anchor as? ARPlaneAnchor, plane.alignment == .vertical, plane.classification == .wall,
+                      let base = Self.footprint(plane) {
+                found.append(base)
             }
         }
+        walls = found
         let c = frame.camera.transform.columns.3
         let below = world?.floorHeight(below: [c.x, c.y, c.z])
         // Senza un piano classificato vale la superficie piu' bassa vista finora,

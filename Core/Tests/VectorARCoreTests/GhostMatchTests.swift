@@ -123,6 +123,25 @@ final class GhostMatchTests: XCTestCase {
         XCTAssertNil(ScreamWave(id: 0, origin: player, target: player, speed: 3, reach: 7))
     }
 
+    /// Chi non puo' arrivare riparte da un altro ingresso invece di tenere aperta l'ondata.
+    func testAnUnreachableGhostTriesAnotherGate() throws {
+        let doors = try gates()
+        XCTAssertGreaterThan(doors.count, 1)
+        var horde = GhostHorde(gates: doors, rules: WaveRules(level: .normal, wave: 1))
+        // Tutto muro tranne la soglia di partenza: da nessun ingresso si arriva.
+        let wall: (SIMD2<Float>) -> Bool = { simd_distance($0, [3, 3]) < 40 && simd_distance($0, [0, 3]) > 0.6 }
+        var lost = 0
+        for _ in 0..<(60 * 25) {
+            for (slot, event) in horde.update(dt, player: player, wall: wall, blocked: wall) where event == .lost {
+                lost += 1
+                XCTAssertEqual(horde.slots[slot]?.phase, .emerging)
+                XCTAssertGreaterThan(horde.serials[slot], 1)
+            }
+        }
+        XCTAssertGreaterThan(lost, 0)
+        XCTAssertGreaterThan(horde.living, 0)
+    }
+
     func testAMatchPaysHealsAndMovesOn() throws {
         var match = GhostMatch(level: .normal, gates: try gates())
         match.harmless = true

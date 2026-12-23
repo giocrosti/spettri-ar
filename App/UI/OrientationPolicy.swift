@@ -1,7 +1,8 @@
 import UIKit
 
 final class OrientationPolicy: NSObject, UIApplicationDelegate {
-    static var mask: UIInterfaceOrientationMask = .allButUpsideDown
+    /// Tutto il gioco e' orizzontale, menu compresi.
+    static var mask: UIInterfaceOrientationMask = .landscape
 
     func application(_ application: UIApplication, supportedInterfaceOrientationsFor window: UIWindow?) -> UIInterfaceOrientationMask {
         Self.mask

@@ -149,18 +149,73 @@ final class GhostTests: XCTestCase {
         XCTAssertTrue(slapped)
     }
 
+    /// Un muro perimetrale non si passa ne' girando ne' da fantasmi: avvisa e basta.
+    func testAGhostNeverCrossesAWall() throws {
+        let wall: (SIMD2<Float>) -> Bool = { abs($0.y - 1.4) < 0.2 }
+        var ghost = try hunting()
+        var events: [GhostEvent] = []
+        for _ in 0..<1200 {
+            events += ghost.update(dt, player: player, wall: wall, blocked: wall)
+            XCTAssertLessThan(ghost.pose.position.z, 1.21)
+        }
+        XCTAssertTrue(events.contains(.lost))
+        XCTAssertFalse(events.contains(.windup))
+    }
+
+    /// Col giocatore appena oltre la parete non si colpisce attraverso.
+    func testNoSlapThroughAWall() throws {
+        let near = SIMD3<Float>(0, 1.5, 1.65)
+        let wall: (SIMD2<Float>) -> Bool = { abs($0.y - 1.05) < 0.08 }
+        var ghost = try hunting()
+        for _ in 0..<600 {
+            XCTAssertFalse(ghost.update(dt, player: near, wall: wall, blocked: wall).contains(.windup))
+        }
+    }
+
+    /// Attraversa il divano che chiude la porta, ma passando dalla porta.
+    func testAGhostUsesTheDoorEvenWhenFurnitureBlocksIt() throws {
+        let wall: (SIMD2<Float>) -> Bool = { abs($0.y - 1.4) < 0.15 && !(0.8...1.7).contains($0.x) }
+        let blocked: (SIMD2<Float>) -> Bool = { abs($0.y - 1.4) < 0.15 }
+        var ghost = try hunting()
+        var slapped = false
+        for _ in 0..<2400 where !slapped {
+            slapped = ghost.update(dt, player: player, wall: wall, blocked: blocked).contains(.slap(25))
+            XCTAssertFalse(wall([ghost.pose.position.x, ghost.pose.position.z]))
+        }
+        XCTAssertTrue(slapped)
+    }
+
     func testFloorMemoryAsksTheRoomOnce() {
         var memory = FloorMemory()
         var asked = 0
-        let query: (SIMD2<Float>) -> Bool = { point in asked += 1; return point.x > 1 }
-        XCTAssertFalse(memory.blocked([0.51, 2], now: 0, query: query))
-        XCTAssertFalse(memory.blocked([0.49, 2.02], now: 1, query: query))
+        let query: (SIMD2<Float>) -> FloorKind = { point in asked += 1; return point.x > 1 ? .wall : .free }
+        XCTAssertEqual(memory.kind([0.51, 2], now: 0, query: query), .free)
+        XCTAssertEqual(memory.kind([0.49, 2.02], now: 1, query: query), .free)
         XCTAssertEqual(asked, 1)
-        XCTAssertTrue(memory.blocked([1.5, 2], now: 1, query: query))
-        XCTAssertFalse(memory.blocked([0.5, 2], now: 4, query: query))
+        XCTAssertEqual(memory.kind([1.5, 2], now: 1, query: query), .wall)
+        // Scaduta: risponde subito con quello che sa e la rinnova dopo.
+        XCTAssertEqual(memory.kind([0.5, 2], now: 6, query: query), .free)
+        XCTAssertEqual(asked, 2)
+        memory.refresh(limit: 5, now: 6, query: query)
         XCTAssertEqual(asked, 3)
-        XCTAssertTrue(memory.blocked([.nan, 0], now: 4, query: query))
+        XCTAssertEqual(memory.kind([.nan, 0], now: 6, query: query), .wall)
         XCTAssertEqual(asked, 3)
+    }
+
+    /// Conosce la stanza un po' per volta e non va oltre i muri.
+    func testFloorMemoryExploresWithinTheWalls() {
+        var memory = FloorMemory()
+        var farthest: Float = 0
+        let query: (SIMD2<Float>) -> FloorKind = { point in
+            farthest = max(farthest, abs(point.x), abs(point.y))
+            return max(abs(point.x), abs(point.y)) > 0.95 ? .wall : .free
+        }
+        memory.explore(from: [[0, 0]])
+        memory.refresh(limit: 10, now: 0, query: query)
+        XCTAssertEqual(memory.queries, 10)
+        for _ in 0..<100 { memory.refresh(limit: 10, now: 0, query: query) }
+        XCTAssertGreaterThan(memory.queries, 19 * 19)
+        XCTAssertLessThan(farthest, 1.05)
     }
 
     /// Voltarsi a destra deve portare la visuale a destra, comunque si tenga il telefono.

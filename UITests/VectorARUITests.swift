@@ -6,6 +6,9 @@ final class VectorARUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments += arguments
         app.launch()
+        // I menu sono orizzontali da subito, anche col telefono in piedi.
+        XCTAssertTrue(app.buttons["home.play"].waitForExistence(timeout: 20))
+        XCTAssertGreaterThan(app.frame.width, app.frame.height)
         return app
     }
 
@@ -119,7 +122,10 @@ final class VectorARUITests: XCTestCase {
         let app = launch()
         let link = app.buttons["home.settings"]
         XCTAssertTrue(link.waitForExistence(timeout: 20))
+        capture("Menu")
         link.tap()
         XCTAssertTrue(app.navigationBars["Impostazioni"].waitForExistence(timeout: 5))
+        capture("Impostazioni")
+        XCTAssertGreaterThan(app.frame.width, app.frame.height)
     }
 }

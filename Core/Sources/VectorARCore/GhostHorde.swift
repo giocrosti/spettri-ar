@@ -116,6 +116,7 @@ public struct GhostHorde: Sendable {
 
     /// `sight` risponde se dal punto dato si vede il giocatore.
     public mutating func update(_ dt: Float, player: SIMD3<Float>, sight: (SIMD3<Float>) -> Bool = { _ in true },
+                                wall: (SIMD2<Float>) -> Bool = { _ in false },
                                 blocked: (SIMD2<Float>) -> Bool) -> [(slot: Int, event: GhostEvent)] {
         guard dt.isFinite, dt > 0 else { return [] }
         for index in slots.indices where slots[index]?.phase == .gone { slots[index] = nil }
@@ -134,7 +135,7 @@ public struct GhostHorde: Sendable {
             let near = simd_distance(ghost.pose.position, player) < ghost.tuning.screamRange + 1.5
             let sees = ghost.kind == .screamer && ghost.phase == .hunting ? near && sight(ghost.mouth) : true
             for event in ghost.update(dt, player: player, mayAttack: chosen.contains(index), others: others,
-                                      sight: sees, blocked: blocked) {
+                                      sight: sees, wall: wall, blocked: blocked) {
                 switch event {
                 case .slap, .missed:
                     rest = rules.breather
@@ -144,6 +145,11 @@ public struct GhostHorde: Sendable {
                     hush = 0.6
                     turns += 1
                     lastTurn[index] = turns
+                case .lost:
+                    // Riparte da un altro ingresso: chi non arriva mai terrebbe aperta l'ondata.
+                    let current = gates.firstIndex(of: ghost.gate) ?? 0
+                    ghost.reenter(from: gates[(current + 1) % gates.count])
+                    serials[index] += 1
                 default: break
                 }
                 events.append((index, event))

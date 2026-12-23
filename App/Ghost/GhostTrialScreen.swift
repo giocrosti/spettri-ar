@@ -57,8 +57,6 @@ struct GhostTrialScreen: View {
         .navigationBarBackButtonHidden()
         .toolbar(.hidden, for: .navigationBar)
         .statusBarHidden()
-        .onAppear { OrientationPolicy.set(.landscape) }
-        .onDisappear { OrientationPolicy.set(.allButUpsideDown) }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { trial.resume() } else { trial.pause() }
         }
@@ -379,24 +377,27 @@ struct GhostHomeView: View {
             ZStack {
                 LinearGradient(colors: [Color(red: 0.07, green: 0.09, blue: 0.13), .black], startPoint: .top, endPoint: .bottom)
                     .ignoresSafeArea()
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 18) {
+                // In orizzontale l'altezza e' poca: titolo a sinistra, scelte a destra, tutto senza scorrere.
+                HStack(alignment: .center, spacing: 36) {
+                    VStack(alignment: .leading, spacing: 14) {
                         Text("SPETTRI AR").font(.system(size: 40, weight: .black, design: .serif))
+                            .lineLimit(1).minimumScaleFactor(0.7)
                         Text("Resisti a più ondate che puoi").font(.title3).foregroundStyle(.secondary)
                         Text("Scansiona la stanza, scegli porte e finestre da cui entreranno, posa le casse d’armi e resisti.")
                             .foregroundStyle(.white.opacity(0.85))
+                        Label("Libera il pavimento e non correre: guardi lo schermo, non i mobili.",
+                              systemImage: "exclamationmark.triangle.fill")
+                            .font(.footnote).foregroundStyle(.orange)
+                    }.frame(maxWidth: .infinity, alignment: .leading)
+                    VStack(spacing: 14) {
                         NavigationLink { GhostTrialScreen(virtual: false) } label: { row("Gioca nella tua stanza", "arkit", main: true) }
                             .accessibilityIdentifier("home.play")
                         NavigationLink { GhostTrialScreen(virtual: true) } label: { row("Stanza virtuale", "cube.transparent", main: false) }
                             .accessibilityIdentifier("home.virtual")
                         NavigationLink { SettingsScreen() } label: { row("Impostazioni", "slider.horizontal.3", main: false) }
                             .accessibilityIdentifier("home.settings")
-                        Label("Libera il pavimento e non correre: guardi lo schermo, non i mobili.",
-                              systemImage: "exclamationmark.triangle.fill")
-                            .font(.footnote).foregroundStyle(.orange)
-                    }
-                    .frame(maxWidth: 520, alignment: .leading).padding(24)
-                }
+                    }.frame(maxWidth: 360)
+                }.frame(maxWidth: 860).padding(24)
             }.navigationBarHidden(true)
         }.preferredColorScheme(.dark)
     }

@@ -48,9 +48,10 @@ public struct GhostMatch: Sendable {
         horde = GhostHorde(gates: [], rules: WaveRules(level: level, wave: 1))
     }
 
-    /// `sight` risponde se dal punto si vede il giocatore; `reach` quanto e' libera una direzione.
+    /// `wall` dice dove nessun fantasma passa mai; `sight` risponde se dal punto si vede il giocatore; `reach` quanto e' libera una direzione.
     public mutating func update(_ dt: Float, player: SIMD3<Float>, sight: (SIMD3<Float>) -> Bool,
                                 reach: (SIMD3<Float>, SIMD3<Float>, Float) -> Float,
+                                wall: (SIMD2<Float>) -> Bool = { _ in false },
                                 blocked: (SIMD2<Float>) -> Bool) -> [Event] {
         guard dt.isFinite, dt > 0 else { return [] }
         var events: [Event] = []
@@ -65,7 +66,7 @@ public struct GhostMatch: Sendable {
         }
         if phase != .lost { health.update(dt) }
 
-        for (slot, event) in horde.update(dt, player: player, sight: sight, blocked: blocked) {
+        for (slot, event) in horde.update(dt, player: player, sight: sight, wall: wall, blocked: blocked) {
             events.append(.ghost(slot: slot, event))
             switch event {
             case .slap(let damage): hurt(damage)

@@ -64,13 +64,15 @@ public struct GhostTuning: Sendable {
 
 public enum GhostEvent: Sendable, Equatable {
     case emerged, windup, slap(Float), missed, scream, gone
+    /// Non c'e' modo di arrivare al giocatore senza passare un muro.
+    case lost
 }
 
 /// Comportamento di un fantasma, senza ARKit ne' RealityKit.
 public struct Ghost: Sendable {
     public enum Phase: Sendable, Equatable { case emerging, hunting, windingUp, striking, recovering, dying, gone }
 
-    public let gate: GhostGate
+    public private(set) var gate: GhostGate
     public let tuning: GhostTuning
     public private(set) var phase = Phase.emerging
     public private(set) var phaseTime: Float = 0
@@ -88,7 +90,10 @@ public struct Ghost: Sendable {
     private var withoutRoute: Float = 0
     /// Attraversa l'ostacolo invece di girarci attorno.
     private var phasing = false
-    private var insideWall = false
+    private var insideFurniture = false
+    /// La strada trovata arriva davvero al giocatore.
+    private var complete = false
+    private var unreachable: Float = 0
     private var phased: Float = 0
     /// Dove si trovava l'ultima volta che ha fatto strada davvero.
     private var milestone: SIMD2<Float>
@@ -137,9 +142,10 @@ public struct Ghost: Sendable {
 
     /// `blocked` risponde se il corpo non puo' stare in quel punto della stanza.
     /// Senza `mayAttack` aspetta il suo turno un passo indietro; `others` sono i
-    /// compagni da cui tenersi scostato.
+    /// compagni da cui tenersi scostato. `wall` dice dove non si passa mai, neppure da fantasmi.
     public mutating func update(_ dt: Float, player: SIMD3<Float>, mayAttack: Bool = true, others: [SIMD2<Float>] = [],
-                                sight: Bool = true, blocked: (SIMD2<Float>) -> Bool) -> [GhostEvent] {
+                                sight: Bool = true, wall: (SIMD2<Float>) -> Bool = { _ in false },
+                                blocked: (SIMD2<Float>) -> Bool) -> [GhostEvent] {
         guard dt.isFinite, dt > 0, phase != .gone else { return [] }
         var events: [GhostEvent] = []
         phaseTime += dt
@@ -160,6 +166,7 @@ public struct Ghost: Sendable {
             let toward = distance > 0.001 ? toPlayer / distance : .zero
             let apart = separation(from: others, toward: toward) * (mayAttack ? 0.35 : 1)
             let ring = tuning.attackDistance + Self.waitingGap
+            var lost = false
             if kind == .screamer {
                 if mayAttack && sight && distance <= tuning.screamRange {
                     velocity = .zero
@@ -167,21 +174,22 @@ public struct Ghost: Sendable {
                     events.append(.windup)
                 } else if sight && distance <= tuning.screamComfort.upperBound {
                     let retreat = distance < tuning.screamComfort.lowerBound ? toward * (-0.8 * tuning.speed) : .zero
-                    drift(dt, wanted: apart + retreat, blocked: blocked)
+                    drift(dt, wanted: apart + retreat, wall: wall, blocked: blocked)
                 } else {
-                    hunt(dt, target: target, apart: apart, blocked: blocked)
+                    lost = hunt(dt, target: target, apart: apart, wall: wall, blocked: blocked)
                 }
             } else if !mayAttack && distance <= ring {
                 // Chi ha gia' colpito arretra e lascia il posto, o toccherebbe sempre a lui.
                 let retreat = distance < ring - 0.2 ? toward * (-0.6 * tuning.speed) : .zero
-                drift(dt, wanted: apart + retreat, blocked: blocked)
-            } else if distance <= tuning.attackDistance {
+                drift(dt, wanted: apart + retreat, wall: wall, blocked: blocked)
+            } else if distance <= tuning.attackDistance && GhostPath.unwalled(ground, target, wall: wall) {
                 velocity = .zero
                 enter(.windingUp)
                 events.append(.windup)
             } else {
-                hunt(dt, target: target, apart: apart, blocked: blocked)
+                lost = hunt(dt, target: target, apart: apart, wall: wall, blocked: blocked)
             }
+            if lost { events.append(.lost) }
         case .windingUp:
             if phaseTime >= windup {
                 enter(.striking)
@@ -192,7 +200,8 @@ public struct Ghost: Sendable {
                 if phaseTime >= 0.4 { enter(.recovering) }
             } else if phaseTime >= tuning.strike {
                 // Fare un passo indietro in tempo deve bastare a salvarsi.
-                events.append(distance <= tuning.slapReach ? .slap(tuning.slapDamage) : .missed)
+                let reached = distance <= tuning.slapReach && GhostPath.unwalled(ground, target, wall: wall)
+                events.append(reached ? .slap(tuning.slapDamage) : .missed)
                 enter(.recovering)
             }
         case .recovering:
@@ -265,18 +274,26 @@ public struct Ghost: Sendable {
         return length > 1 ? push / length * tuning.speed : push * tuning.speed
     }
 
-    private mutating func drift(_ dt: Float, wanted: SIMD2<Float>, blocked: (SIMD2<Float>) -> Bool) {
-        velocity += (wanted - velocity) * min(1, dt * 3)
-        let next = ground + velocity * dt
-        if blocked(next) && !blocked(ground) { velocity = .zero } else { ground = next }
+    /// Un passo e' lecito se non finisce in un muro. I mobili fermano solo chi non li sta gia' attraversando.
+    private func may(_ next: SIMD2<Float>, wall: (SIMD2<Float>) -> Bool, blocked: (SIMD2<Float>) -> Bool) -> Bool {
+        !wall(next) && (phasing || !blocked(next) || blocked(ground))
     }
 
-    private mutating func hunt(_ dt: Float, target: SIMD2<Float>, apart: SIMD2<Float>, blocked: (SIMD2<Float>) -> Bool) {
-        let inside = blocked(ground)
+    private mutating func drift(_ dt: Float, wanted: SIMD2<Float>, wall: (SIMD2<Float>) -> Bool,
+                                blocked: (SIMD2<Float>) -> Bool) {
+        velocity += (wanted - velocity) * min(1, dt * 3)
+        let next = ground + velocity * dt
+        if may(next, wall: wall, blocked: blocked) { ground = next } else { velocity = .zero }
+    }
+
+    /// Vero quando il giocatore non si raggiunge da qui senza passare un muro.
+    private mutating func hunt(_ dt: Float, target: SIMD2<Float>, apart: SIMD2<Float>, wall: (SIMD2<Float>) -> Bool,
+                               blocked: (SIMD2<Float>) -> Bool) -> Bool {
         if phasing {
             phased += dt
-            insideWall = insideWall || inside
-            if !inside && (insideWall || phased > 2.5) {
+            let inside = blocked(ground)
+            insideFurniture = insideFurniture || inside
+            if !inside && (insideFurniture || phased > 2.5) {
                 phasing = false
                 withoutRoute = 0
                 nextPlan = age
@@ -284,16 +301,16 @@ public struct Ghost: Sendable {
                 sinceMilestone = 0
             }
         }
-        if !phasing && age >= nextPlan {
-            nextPlan = age + 0.6
-            if let found = GhostPath.find(from: ground, to: target, reach: tuning.attackDistance * 0.9, blocked: blocked) {
-                route = found
-                withoutRoute = 0
-            } else {
-                route = []
-                // Una ricerca a vuoto e' la piu' lunga: con piu' fantasmi non va ripetuta di continuo.
-                nextPlan = age + 1.2
-            }
+        if age >= nextPlan {
+            let through = phasing
+            let found = GhostPath.search(from: ground, to: target, reach: tuning.attackDistance * 0.9,
+                                         blocked: { through ? wall($0) : blocked($0) }, wall: wall)
+            complete = found.complete
+            // Verso un punto irraggiungibile ci si avvicina soltanto quando anche i mobili si attraversano.
+            route = complete || through ? found.points : []
+            // Una ricerca a vuoto e' la piu' lunga: con piu' fantasmi non va ripetuta di continuo.
+            nextPlan = age + (complete ? 0.6 : 1.2)
+            if complete { withoutRoute = 0 }
         }
         while let next = route.first, route.count > 1, simd_distance(next, ground) < 0.18 { route.removeFirst() }
         // Una strada puo' esistere sulla carta e non lasciarlo passare: conta quanta ne fa.
@@ -302,33 +319,49 @@ public struct Ghost: Sendable {
             milestone = ground
             sinceMilestone = 0
         }
-        if route.isEmpty { withoutRoute += dt }
         let stuck = sinceMilestone > 1.2 && simd_distance(ground, target) > tuning.attackDistance
+        if !complete && !phasing { withoutRoute += dt }
+        if phasing && (stuck || !complete) { unreachable += dt } else if complete { unreachable = 0 }
         if !phasing && (withoutRoute > 0.3 || stuck) {
-            // E' un fantasma: piuttosto che restare fermo dietro un muro, lo attraversa.
+            // E' un fantasma: piuttosto che restare fermo dietro un divano, lo attraversa.
             phasing = true
-            insideWall = false
+            insideFurniture = false
             phased = 0
+            nextPlan = age
             route = []
         }
-        let destination = phasing ? target : route.count == 1 ? target : route.first ?? ground
+        let destination = complete && route.count == 1 ? target : route.first ?? ground
         let delta = destination - ground
         let length = simd_length(delta)
         let forward = length > 0.01 ? delta / length * tuning.speed * (phasing ? 0.8 : 1) : .zero
         let wanted = forward + apart
         velocity += (wanted - velocity) * min(1, dt * 3)
-        if phasing || inside {
-            ground += velocity * dt
-            return
-        }
         // Contro uno spigolo scivola di lato invece di piantarsi.
         let ways = [velocity, forward, SIMD2<Float>(velocity.x, 0), SIMD2<Float>(0, velocity.y)]
-        if let way = ways.first(where: { simd_length($0) > 0.02 && !blocked(ground + $0 * dt) }) {
+        if let way = ways.first(where: { simd_length($0) > 0.02 && may(ground + $0 * dt, wall: wall, blocked: blocked) }) {
             ground += way * dt
         } else if simd_length(velocity) > 0.02 {
             velocity = .zero
             nextPlan = min(nextPlan, age + 0.1)
         }
+        return unreachable > 4
+    }
+
+    /// Ricomincia da un altro ingresso, con la vita che gli resta.
+    mutating func reenter(from next: GhostGate) {
+        gate = next
+        let start = next.center - next.normal * Self.emergeDepth
+        ground = [start.x, start.z]
+        milestone = ground
+        velocity = .zero
+        route = []
+        complete = false
+        phasing = false
+        withoutRoute = 0
+        unreachable = 0
+        nextPlan = age
+        pose = GhostPose(position: [start.x, floor + next.sill + 0.02, start.z], yaw: atan2(next.normal.x, next.normal.z))
+        enter(.emerging)
     }
 
     private mutating func animate(_ dt: Float, toPlayer: SIMD2<Float>, distance: Float) {
@@ -376,10 +409,27 @@ public struct Ghost: Sendable {
 public enum GhostPath {
     private struct Cell: Hashable { var x: Int; var z: Int }
 
+    /// Quanto spazio attorno al giocatore non conta neanche come muro: puo' stare appoggiato a una parete.
+    private static let personal: Float = 0.3
+
     public static func find(from: SIMD2<Float>, to: SIMD2<Float>, reach: Float, cell size: Float = 0.25,
-                            limit: Int = 800, blocked: (SIMD2<Float>) -> Bool) -> [SIMD2<Float>]? {
-        guard size > 0, limit > 0, simd_distance(from, to).isFinite else { return nil }
-        if clear(from, to, reach: reach, target: to, blocked) { return [to] }
+                            limit: Int = 800, wall: (SIMD2<Float>) -> Bool = { _ in false },
+                            blocked: (SIMD2<Float>) -> Bool) -> [SIMD2<Float>]? {
+        let found = search(from: from, to: to, reach: reach, cell: size, limit: limit, blocked: blocked, wall: wall)
+        return found.complete ? found.points : nil
+    }
+
+    /// Fra due punti non c'e' nessun muro.
+    public static func unwalled(_ a: SIMD2<Float>, _ b: SIMD2<Float>, wall: (SIMD2<Float>) -> Bool) -> Bool {
+        clear(a, b, reach: personal, target: b, wall, wall: wall)
+    }
+
+    /// Senza una strada intera restituisce quella che porta piu' vicino.
+    static func search(from: SIMD2<Float>, to: SIMD2<Float>, reach: Float, cell size: Float = 0.25, limit: Int = 800,
+                       blocked: (SIMD2<Float>) -> Bool,
+                       wall: (SIMD2<Float>) -> Bool) -> (points: [SIMD2<Float>], complete: Bool) {
+        guard size > 0, limit > 0, simd_distance(from, to).isFinite else { return ([], false) }
+        if clear(from, to, reach: reach, target: to, blocked, wall: wall) { return ([to], true) }
 
         func point(_ cell: Cell) -> SIMD2<Float> { from + SIMD2<Float>(Float(cell.x), Float(cell.z)) * size }
         var known: [Cell: Bool] = [:]
@@ -394,19 +444,23 @@ public enum GhostPath {
         var parents: [Cell: Cell] = [:]
         var open = [start: simd_distance(from, to)]
         var closed: Set<Cell> = []
+        var nearest = start
+        func trail(to cell: Cell) -> [SIMD2<Float>] {
+            var cells = [cell]
+            while let parent = parents[cells[cells.count - 1]] { cells.append(parent) }
+            return [from] + cells.reversed().dropFirst().map(point)
+        }
 
         while let current = open.min(by: { ($0.value, $0.key.x, $0.key.z) < ($1.value, $1.key.x, $1.key.z) })?.key {
             open[current] = nil
             closed.insert(current)
-            if simd_distance(point(current), to) <= reach {
-                var cells = [current]
-                while let parent = parents[cells[cells.count - 1]] { cells.append(parent) }
-                var points: [SIMD2<Float>] = [from]
-                for cell in cells.reversed().dropFirst() { points.append(point(cell)) }
-                points.append(to)
-                return smooth(points, reach: reach, target: to, blocked)
+            let distance = simd_distance(point(current), to)
+            // Vicino ma dall'altra parte di un muro non e' arrivato.
+            if distance <= reach && unwalled(point(current), to, wall: wall) {
+                return (smooth(trail(to: current) + [to], reach: reach, target: to, blocked, wall: wall), true)
             }
-            guard closed.count < limit else { return nil }
+            if distance < simd_distance(point(nearest), to) { nearest = current }
+            guard closed.count < limit else { break }
             for dx in -1...1 {
                 for dz in -1...1 where dx != 0 || dz != 0 {
                     let next = Cell(x: current.x + dx, z: current.z + dz)
@@ -424,31 +478,32 @@ public enum GhostPath {
                 }
             }
         }
-        return nil
+        return (smooth(trail(to: nearest), reach: 0, target: to, blocked, wall: wall), false)
     }
 
     private static func smooth(_ points: [SIMD2<Float>], reach: Float, target: SIMD2<Float>,
-                               _ blocked: (SIMD2<Float>) -> Bool) -> [SIMD2<Float>] {
+                               _ blocked: (SIMD2<Float>) -> Bool, wall: (SIMD2<Float>) -> Bool) -> [SIMD2<Float>] {
         var result: [SIMD2<Float>] = []
         var anchor = 0
         while anchor < points.count - 1 {
             var next = points.count - 1
-            while next > anchor + 1 && !clear(points[anchor], points[next], reach: reach, target: target, blocked) { next -= 1 }
+            while next > anchor + 1 && !clear(points[anchor], points[next], reach: reach, target: target, blocked, wall: wall) { next -= 1 }
             result.append(points[next])
             anchor = next
         }
         return result
     }
 
-    /// Lo spazio attorno al giocatore non conta: la sua sagoma puo' finire nella mesh.
+    /// Attorno al giocatore i mobili non contano: la sua sagoma puo' finire nella mesh. I muri si'.
     private static func clear(_ a: SIMD2<Float>, _ b: SIMD2<Float>, reach: Float, target: SIMD2<Float>,
-                              _ blocked: (SIMD2<Float>) -> Bool) -> Bool {
+                              _ blocked: (SIMD2<Float>) -> Bool, wall: (SIMD2<Float>) -> Bool) -> Bool {
         let length = simd_distance(a, b)
         let steps = max(1, Int((length / 0.12).rounded(.up)))
         for index in 1...steps {
             let point = a + (b - a) * (Float(index) / Float(steps))
-            if simd_distance(point, target) <= reach { continue }
-            if blocked(point) { return false }
+            let left = simd_distance(point, target)
+            if left > personal && wall(point) { return false }
+            if left > reach && blocked(point) { return false }
         }
         return true
     }

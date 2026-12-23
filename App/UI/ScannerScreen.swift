@@ -105,8 +105,7 @@ struct ScannerScreen: View {
         .onChange(of: controller.practice.active) { _, active in
             if !active && enteredMatch && controller.snapshot.quickPlay { dismiss() }
         }
-        .onAppear { OrientationPolicy.set(.landscape) }
-        .onDisappear { controller.stopPractice(); controller.pause(); OrientationPolicy.set(.allButUpsideDown) }
+        .onDisappear { controller.stopPractice(); controller.pause(); }
         .onChange(of: scenePhase) { _, phase in
             if phase != .active {
                 if controller.practice.active { controller.setPracticePaused(true) }
