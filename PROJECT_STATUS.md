@@ -16,7 +16,7 @@ Scansione, fino a 4 ingressi (porte e finestre) e 3 casse, ondate crescenti a tr
 - 0.3.0 provata dall'utente su iPhone: nessun fantasma visibile prima della porta; 47-59 fps, scatti 1-21%, nostro calcolo 2-4 ms. Con 5 fantasmi vicini 59 fps: il sospetto e' lo sparo, non i fantasmi.
 - 0.4.0 provata dall'utente: perde all'ondata 7 a Normale e 6 a Difficile, prezzi giusti, onda troppo larga, fantasmi fermi dietro un muro. 42 fps, scatti 35%, solo il 28% di questi dopo uno sparo, calcolo 3 ms: il limite principale non e' lo sparo.
 - 0.5.0 provata dall'utente: 45 fps, scatti 23%, calcolo 3,8 ms, nitidezza scesa al 58% senza guadagno (il limite non sono i pixel), un fantasma attraverso un muro perimetrale.
-- 0.6.0: in verifica. `FloorKind` distingue mobili (attraversabili) da muri e zone senza pavimento (mai).
+- 0.6.0, commit `7adecb0`, lo stesso dell'IPA: superati in CI compilazione iPhone, 183 test Core (uno saltato) e 4 test UI (run 51286571059). `FloorKind` distingue mobili (attraversabili) da muri e zone senza pavimento (mai).
 - Da provare la 0.6.0 su iPhone: nessun fantasma oltre le pareti, suono e vibrazione degli spari, punto di domanda sulle casse, attraversamento dei muri, fluidita'. La definizione scende da sola se le immagini rallentano; la riga finale dice nitidezza, calore e tempo totale nostro.
 - I Mac arm64 di GitHub sono spesso occupati: `runner=macos-15-intel` va bene per core e IPA, ma la prova UI li' supera i 40 minuti.
 
