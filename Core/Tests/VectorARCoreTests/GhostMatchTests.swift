@@ -258,4 +258,70 @@ final class GhostMatchTests: XCTestCase {
         XCTAssertEqual(arsenal.buy(.lx1, money: &money), .refilled)
         XCTAssertTrue(GhostShop.stock.allSatisfy { GhostShop.price($0) > GhostShop.refillPrice($0) })
     }
+
+    func testReloadIsThirtyPercentFasterThanTheCatalogue() {
+        for kind in WeaponKind.allCases {
+            let gun = Firearm(kind)
+            XCTAssertEqual(gun.spec.reloadDuration, kind.configuration.reloadDuration * 0.7, accuracy: 1e-5)
+            XCTAssertEqual(gun.spec.tacticalReload, kind.configuration.tacticalReload * 0.7, accuracy: 1e-5)
+        }
+    }
+
+    func testEveryUpgradeChangesSomethingAndStaysOnItsWeapon() {
+        for kind in WeaponKind.allCases {
+            for upgrade in WeaponUpgrade.available(kind) {
+                var gun = Firearm(kind)
+                let before = gun
+                XCTAssertTrue(gun.install(upgrade))
+                XCTAssertFalse(gun.install(upgrade))
+                XCTAssertTrue(gun.spec != before.spec || gun.headBonus > before.headBonus, "\(kind) \(upgrade)")
+                XCTAssertGreaterThanOrEqual(gun.spec.magazineCapacity, before.spec.magazineCapacity)
+                XCTAssertLessThanOrEqual(gun.spec.reloadDuration, before.spec.reloadDuration)
+            }
+            XCTAssertEqual(WeaponTrait.sheet(kind).count, 6)
+            XCTAssertTrue(WeaponTrait.sheet(kind, upgrades: Set(WeaponUpgrade.allCases)).allSatisfy { (0...1).contains($0.level) })
+        }
+        XCTAssertFalse(WeaponUpgrade.stock.fits(.lx1))
+        var arsenal = Arsenal()
+        var money = 100
+        XCTAssertEqual(arsenal.upgrade(.p9, with: .rounds, money: &money), .tooExpensive)
+        money = 20_000
+        XCTAssertEqual(arsenal.upgrade(.ar556, with: .rounds, money: &money), .full)
+        XCTAssertEqual(money, 20_000)
+        XCTAssertEqual(arsenal.upgrade(.p9, with: .extendedMagazine, money: &money), .bought)
+        XCTAssertEqual(money, 20_000 - GhostShop.price(.extendedMagazine, on: .p9))
+        XCTAssertEqual(arsenal.current.ammo, 24)
+        XCTAssertNil(arsenal.current.reserve)
+        XCTAssertEqual(arsenal.buy(.ar556, money: &money), .bought)
+        XCTAssertTrue(arsenal.current.upgrades.isEmpty)
+        XCTAssertTrue(arsenal.equip(.p9))
+        XCTAssertFalse(arsenal.equip(.p9))
+        XCTAssertFalse(arsenal.equip(.lxc))
+        XCTAssertEqual(arsenal.current.upgrades, [.extendedMagazine])
+    }
+
+    /// Niente salti: ne' la mano ne' il caricatore devono teletrasportarsi mentre si vedono.
+    func testReloadMotionIsContinuous() {
+        for kind in WeaponKind.allCases {
+            let idle = ReloadMotion(kind, progress: nil)
+            XCTAssertEqual(idle.magazine, .zero)
+            XCTAssertEqual(idle.hand != nil, kind.primary)
+            XCTAssertEqual(ReloadMotion(kind, progress: 0).hand?.reach, idle.hand?.reach)
+            XCTAssertEqual(simd_length(ReloadMotion(kind, progress: 1).magazine ?? [9, 9, 9]), 0, accuracy: 1e-5)
+            var previous = ReloadMotion(kind, progress: 0)
+            for step in 1...1000 {
+                let next = ReloadMotion(kind, progress: Float(step) / 1000)
+                if let a = previous.magazine, let b = next.magazine { XCTAssertLessThan(simd_distance(a, b), 0.01) }
+                if let a = previous.hand, let b = next.hand {
+                    XCTAssertLessThan(simd_distance(a.offset, b.offset), 0.01, "\(kind) \(step)")
+                    XCTAssertLessThan(abs(a.reach - b.reach), 0.03)
+                }
+                // Finche' la mano tiene il caricatore, si muovono insieme.
+                if let hand = next.hand, let magazine = next.magazine, hand.from == .clasp, hand.to == .clasp, hand.reach == 1 {
+                    XCTAssertEqual(hand.offset, magazine)
+                }
+                previous = next
+            }
+        }
+    }
 }

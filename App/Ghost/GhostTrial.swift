@@ -7,6 +7,8 @@ import VectorARCore
 import simd
 
 struct GhostTrialState: Equatable {
+    /// Una finestra aperta ferma il gioco.
+    enum Panel: Equatable { case paused, backpack, shop }
     enum Stage: Equatable { case unavailable, scanning, firstEdge, secondEdge, crate, ready, playing, lost }
     var stage = Stage.scanning
     var message = "Inquadra lentamente il pavimento, le pareti e la porta."
@@ -18,6 +20,8 @@ struct GhostTrialState: Equatable {
     var owned: [WeaponKind] = [.p9]
     /// Armi col caricatore e la scorta pieni: non c'e' niente da vendere.
     var stocked: Set<WeaponKind> = []
+    var upgrades: [WeaponKind: Set<WeaponUpgrade>] = [:]
+    var supplies: [WeaponKind: String] = [:]
     var ammo = 17
     var magazine = 17
     var reserve: Int?
@@ -31,7 +35,7 @@ struct GhostTrialState: Equatable {
     /// Secondi alla prossima ondata; assente mentre si combatte.
     var countdown: Int?
     var nearCrate = false
-    var shopping = false
+    var panel: Panel?
     var aiming = false
     /// Misure di fluidita' dell'ultima partita.
     var report = ""
@@ -160,6 +164,8 @@ final class GhostTrial: ObservableObject {
     func pause() {
         guard running else { return }
         running = false
+        // Rientrando nell'app non ci si deve ritrovare i fantasmi addosso.
+        if draft.stage == .playing && draft.panel == nil { show(.paused) }
         audio.pause()
         if !virtual { view?.session.pause() }
     }
@@ -411,7 +417,7 @@ final class GhostTrial: ObservableObject {
         draft.aiming = false
         draft.bearing = nil
         draft.onTarget = false
-        draft.shopping = false
+        draft.panel = nil
         draft.nearCrate = false
     }
 
@@ -449,22 +455,44 @@ final class GhostTrial: ObservableObject {
     /// Con la cassa aperta il gioco si ferma: comprare guardando un elenco mentre
     /// qualcosa arriva alle spalle non e' una scelta, e' una trappola.
     func openShop() {
-        guard draft.stage == .playing, draft.nearCrate else { return }
+        guard draft.nearCrate else { return }
+        show(.shop)
+        audio.play(.slide)
+    }
+
+    func show(_ panel: GhostTrialState.Panel) {
+        guard draft.stage == .playing else { return }
         setTrigger(false)
         draft.aiming = false
-        draft.shopping = true
-        audio.play(.slide)
+        draft.panel = panel
         publish()
     }
 
-    func closeShop() {
-        draft.shopping = false
+    func closePanel() {
+        draft.panel = nil
         clock = SimulationClock()
         publish()
     }
 
+    func equip(_ kind: WeaponKind) {
+        guard draft.panel != nil, match?.arsenal.equip(kind) == true else { return }
+        showWeapon()
+        publish()
+    }
+
+    func upgrade(_ kind: WeaponKind, with upgrade: WeaponUpgrade) {
+        guard draft.panel == .shop, let outcome = match?.upgrade(kind, with: upgrade) else { return }
+        if outcome == .bought {
+            draft.message = "\(upgrade.title(kind)) montato"
+            if match?.arsenal.current.kind == kind { showWeapon() } else { audio.play(.slide) }
+        } else {
+            haptics.play(.emptyClick)
+        }
+        publish()
+    }
+
     func buy(_ kind: WeaponKind) {
-        guard draft.shopping, let outcome = match?.buy(kind) else { return }
+        guard draft.panel == .shop, let outcome = match?.buy(kind) else { return }
         switch outcome {
         case .bought:
             draft.message = "\(kind.label) comprata"
@@ -479,10 +507,11 @@ final class GhostTrial: ObservableObject {
     }
 
     private func showWeapon() {
-        guard let view, let spec = match?.arsenal.current.spec else { return }
+        guard let view, let gun = match?.arsenal.current else { return }
+        let spec = gun.spec
         // Gli effetti dei laser si preparano qui, a gioco fermo, e non al primo sparo.
         if spec.round == .beam { effects.connect(view) }
-        rig.connect(view, weapon: spec.id, room: room)
+        rig.connect(view, weapon: spec.id, upgrades: gun.upgrades, room: room)
         audio.play(.slide)
         haptics.play(.slide)
         haptics.prepare(spec.id)
@@ -556,7 +585,8 @@ final class GhostTrial: ObservableObject {
         now += seconds
         let tracking: Bool
         if let room {
-            room.update(seconds: seconds)
+            // A gioco fermo la visuale resta dov'era: chi appoggia il telefono non deve ritrovarsi girato.
+            if draft.panel == nil { room.update(seconds: seconds) }
             tracking = true
         } else if let frame = view.session.currentFrame, case .normal = frame.camera.trackingState {
             ar?.refresh(frame)
@@ -569,11 +599,11 @@ final class GhostTrial: ObservableObject {
             tracking = false
         }
         draft.tracking = tracking
-        if draft.stage == .playing && !draft.shopping {
+        if draft.stage == .playing && draft.panel == nil {
             meter.add(frame: seconds)
             if !virtual, sharpness.add(frame: seconds) { view.contentScaleFactor = sharpness.scale }
         }
-        let steps = draft.shopping ? 0 : clock.advance(seconds: seconds, tracking: tracking)
+        let steps = draft.panel != nil ? 0 : clock.advance(seconds: seconds, tracking: tracking)
         guard tracking else { publish(); return }
 
         let camera = room?.cameraMatrix ?? view.cameraTransform.matrix
@@ -883,6 +913,10 @@ final class GhostTrial: ObservableObject {
             draft.weapon = gun.kind
             draft.owned = match.arsenal.weapons.map(\.kind)
             draft.stocked = Set(match.arsenal.weapons.filter(\.full).map(\.kind))
+            draft.upgrades = Dictionary(uniqueKeysWithValues: match.arsenal.weapons.map { ($0.kind, $0.upgrades) })
+            draft.supplies = Dictionary(uniqueKeysWithValues: match.arsenal.weapons.map {
+                ($0.kind, "\($0.ammo) / \($0.reserve.map(String.init) ?? "∞")")
+            })
             draft.ammo = gun.ammo
             draft.magazine = gun.spec.magazineCapacity
             draft.reserve = gun.reserve

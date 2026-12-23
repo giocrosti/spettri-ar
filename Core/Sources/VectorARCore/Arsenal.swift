@@ -5,7 +5,8 @@ import simd
 public struct Firearm: Sendable {
     public enum Outcome: Sendable, Equatable { case fired, empty }
 
-    public let spec: WeaponSpec
+    public private(set) var spec: WeaponSpec
+    public private(set) var upgrades: Set<WeaponUpgrade> = []
     public private(set) var ammo: Int
     /// Colpi oltre al caricatore. Assente per la pistola di partenza: non deve
     /// mai restare qualcuno senza un modo di difendersi.
@@ -22,17 +23,19 @@ public struct Firearm: Sendable {
     private var seed: UInt64 = 0x5EED
 
     public init(_ kind: WeaponKind = .p9) {
-        spec = kind.configuration
+        spec = kind.spec(with: [])
         ammo = spec.magazineCapacity
-        reserve = kind == .p9 ? nil : Self.fullReserve(kind)
+        reserve = nil
+        reserve = fullReserve
     }
 
-    public static func fullReserve(_ kind: WeaponKind) -> Int { kind.configuration.magazineCapacity * 6 }
+    /// La scorta piena: sei caricatori, assente per la pistola di partenza.
+    public var fullReserve: Int? { kind == .p9 ? nil : spec.magazineCapacity * 6 }
 
     public var kind: WeaponKind { spec.id }
     public var reloading: Bool { reloadRemaining > 0 }
     public var reloadProgress: Float { reloading ? 1 - reloadRemaining / reloadTotal : 0 }
-    public var full: Bool { ammo == spec.magazineCapacity && (reserve == nil || reserve == Self.fullReserve(kind)) }
+    public var full: Bool { ammo == spec.magazineCapacity && reserve == fullReserve }
 
     /// Un passo di gioco col dito sul grilletto o no.
     public mutating func update(_ dt: Float, held: Bool) -> Outcome? {
@@ -79,10 +82,26 @@ public struct Firearm: Sendable {
     }
 
     public mutating func refill() {
-        reserve = kind == .p9 ? nil : Self.fullReserve(kind)
+        reserve = fullReserve
         reloadRemaining = 0
         ammo = spec.magazineCapacity
     }
+
+    /// Monta un miglioramento. Il caricatore nuovo arriva gia' pieno, la scorta resta quella.
+    @discardableResult
+    public mutating func install(_ upgrade: WeaponUpgrade) -> Bool {
+        guard upgrade.fits(kind), !upgrades.contains(upgrade) else { return false }
+        upgrades.insert(upgrade)
+        spec = kind.spec(with: upgrades)
+        if upgrade == .extendedMagazine || upgrade == .quickMagazine {
+            ammo = spec.magazineCapacity
+            reloadRemaining = 0
+        }
+        return true
+    }
+
+    /// Il mirino premia chi mira alla testa: nelle distanze di una stanza la sola precisione non si noterebbe.
+    public var headBonus: Float { upgrades.contains(.sight) ? 1.3 : 1 }
 
     /// Riposta mentre si ricarica: la ricarica va rifatta.
     mutating func holster() {
@@ -105,7 +124,7 @@ public struct Firearm: Sendable {
     /// Scarto del colpo in gradi, orizzontale e verticale. Mirando il primo colpo
     /// va dove si guarda; una raffica si apre comunque un po'.
     public mutating func deviation(aiming: Bool) -> SIMD2<Float> {
-        let cone = aiming ? bloom * 0.35 : hipCone + bloom
+        let cone = aiming ? bloom * (upgrades.contains(.sight) ? 0.15 : 0.35) : hipCone + bloom
         if spec.mode == .auto { bloom = min(spec.spreadCap, bloom + spec.growth) }
         guard cone > 0 else { return .zero }
         let radius = random().squareRoot() * cone
@@ -137,6 +156,17 @@ public enum GhostShop {
     }
 
     public static func refillPrice(_ kind: WeaponKind) -> Int { max(100, price(kind) * 3 / 10 / 50 * 50) }
+
+    /// In proporzione all'arma, arrotondato a 50. La pistola di partenza vale come una da 700.
+    public static func price(_ upgrade: WeaponUpgrade, on kind: WeaponKind) -> Int {
+        let share: Int = switch upgrade {
+        case .rounds: 50
+        case .extendedMagazine: 35
+        case .quickMagazine, .sight: 30
+        case .stock: 25
+        }
+        return (max(700, price(kind)) * share / 100 + 49) / 50 * 50
+    }
 }
 
 /// La pistola di partenza piu' due armi comprate.
@@ -196,6 +226,25 @@ public struct Arsenal: Sendable {
             weapons[index] = Firearm(kind)
             select(index)
         }
+        return .bought
+    }
+
+    /// Dallo zaino: impugna direttamente l'arma scelta.
+    @discardableResult
+    public mutating func equip(_ kind: WeaponKind) -> Bool {
+        guard let index = weapons.firstIndex(where: { $0.kind == kind }), index != selected else { return false }
+        select(index)
+        return true
+    }
+
+    /// Un miglioramento per un'arma che si possiede gia'.
+    public mutating func upgrade(_ kind: WeaponKind, with upgrade: WeaponUpgrade, money: inout Int) -> Purchase {
+        guard let index = weapons.firstIndex(where: { $0.kind == kind }), upgrade.fits(kind),
+              !weapons[index].upgrades.contains(upgrade) else { return .full }
+        let price = GhostShop.price(upgrade, on: kind)
+        guard money >= price else { return .tooExpensive }
+        money -= price
+        weapons[index].install(upgrade)
         return .bought
     }
 

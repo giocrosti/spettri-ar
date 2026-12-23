@@ -1,3 +1,5 @@
+import json
+import struct
 import unittest
 import wave
 from pathlib import Path
@@ -13,6 +15,32 @@ class WeaponAssets(unittest.TestCase):
             with self.subTest(name=name):
                 layer = validate(ROOT / 'Weapons' / (name + '.usdz'))
                 self.assertRegex(layer, r'def Xform "(Slide|Bolt)"')
+
+    def test_upgrade_parts_and_pictures(self):
+        for name in WEAPONS:
+            layer = validate(ROOT / 'Weapons' / (name + '.usdz'))
+            self.assertTrue((ROOT / 'WeaponArt' / (name + '.png')).exists())
+            for part, node in (('sight', 'AddSight'), ('stock', 'AddStock'),
+                               ('extendedMagazine', 'AddExtended'), ('quickMagazine', 'AddQuick')):
+                self.assertIn(f'def Xform "{node}"', layer)
+                laser_stock = name.startswith('lx') and part == 'stock'
+                self.assertNotEqual(laser_stock, (ROOT / 'WeaponArt' / f'{name}_{part}.png').exists(), (name, part))
+        for part in ('sight', 'stock', 'extendedMagazine', 'quickMagazine', 'rounds'):
+            self.assertTrue((ROOT / 'WeaponArt' / f'part_{part}.png').exists())
+
+    def test_hands(self):
+        places = json.loads((ROOT / 'Weapons' / 'hands.json').read_text())
+        self.assertEqual(set(places), set(WEAPONS))
+        for name, spots in places.items():
+            self.assertEqual('support' in spots, name in ('smg9', 'pdw57', 'ar556', 'ak762'))
+            self.assertTrue({'right', 'magazine'} <= set(spots))
+            self.assertTrue(all(len(matrix) == 16 for matrix in spots.values()))
+        for name in ('hand', 'hand_simulator'):
+            data = (ROOT / 'Weapons' / (name + '.bin')).read_bytes()
+            vertices, indices, parts, shapes = struct.unpack_from('<4I', data)
+            self.assertEqual((parts, shapes), (4, 4))
+            self.assertEqual(len(data), 16 + parts * 8 + indices * 4 + vertices * shapes * 24)
+            self.assertLess(max(struct.unpack_from(f'<{indices}I', data, 16 + parts * 8)), vertices)
 
     def test_stereo_variants(self):
         for name in WEAPONS + ('emptyClick', 'slide', 'casing', 'reload', 'charging'):

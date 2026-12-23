@@ -135,7 +135,7 @@ public struct GhostMatch: Sendable {
         for target in horde.intersections(origin: origin, direction: direction, range: spec.range).prefix(max(1, spec.penetration)) {
             // Piccola tolleranza: la mesh del LiDAR sborda di qualche centimetro.
             if let cover, cover < target.distance - 0.12 { break }
-            let damage = spec.damage * spec.damageMultiplier(at: target.distance)
+            let damage = spec.damage * spec.damageMultiplier(at: target.distance) * (target.head ? arsenal.current.headBonus : 1)
             let screamer = horde.slots[target.slot]?.kind == .screamer
             let killed = horde.hit(target.slot, damage: damage, head: target.head)
             money += 10
@@ -149,4 +149,8 @@ public struct GhostMatch: Sendable {
     }
 
     public mutating func buy(_ kind: WeaponKind) -> Arsenal.Purchase { arsenal.buy(kind, money: &money) }
+
+    public mutating func upgrade(_ kind: WeaponKind, with upgrade: WeaponUpgrade) -> Arsenal.Purchase {
+        arsenal.upgrade(kind, with: upgrade, money: &money)
+    }
 }

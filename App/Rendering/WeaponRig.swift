@@ -27,24 +27,26 @@ final class WeaponRig {
     private var sway = SIMD3<Float>.zero
     private var swayRotation = SIMD3<Float>.zero
     private var reloadAmount: Float = 0
-    private var magazineAmount: Float = 0
+    private var motion = ReloadMotion(.p9, progress: nil)
     private var magazineDropped = false
-    private var magazineVisible = true
+    private let rightHand = HandModel(left: false)
+    private let leftHand = HandModel(left: true)
     private var wasReloading = false
     private var switchingAmount: Float = 0
     private var elapsed: Float = 0
     private var visible = true
 
-    func connect(_ view: ARView, weapon: WeaponKind, room: VirtualRoom? = nil) {
-        guard self.view !== view || model?.kind != weapon else { return }
+    func connect(_ view: ARView, weapon: WeaponKind, upgrades: Set<WeaponUpgrade> = [], room: VirtualRoom? = nil) {
+        guard self.view !== view || model?.kind != weapon || model?.upgrades != upgrades else { return }
         if self.view === view, let anchor {
             assetTask?.cancel()
             self.room = room
             model?.root.removeFromParent()
             resetWeaponMotion()
-            let replacement = WeaponModel(kind: weapon)
+            let replacement = WeaponModel(kind: weapon, upgrades: upgrades)
             anchor.addChild(replacement.root)
             model = replacement
+            takeHold(of: replacement)
             applyPose()
             loadAsset(for: replacement)
             return
@@ -54,18 +56,31 @@ final class WeaponRig {
         self.room = room
         let cameraAnchor = room == nil ? AnchorEntity(.camera) : AnchorEntity(world: SIMD3<Float>.zero)
         if let room { cameraAnchor.transform = Transform(matrix: room.cameraMatrix) }
-        let weaponModel = WeaponModel(kind: weapon)
+        let weaponModel = WeaponModel(kind: weapon, upgrades: upgrades)
         cameraAnchor.name = "playerWeapon"
         cameraAnchor.addChild(weaponModel.root)
         view.scene.addAnchor(cameraAnchor)
         anchor = cameraAnchor
         model = weaponModel
+        takeHold(of: weaponModel)
         ejection = WeaponEjection(view: view)
         ejection?.onBounce = onBounce
         previousCamera = room == nil ? view.cameraTransform : cameraAnchor.transform
         cameraAnchor.isEnabled = visible
         applyPose()
         loadAsset(for: weaponModel)
+    }
+
+    /// Le mani passano da un'arma all'altra: crearle a ogni cambio costerebbe per niente.
+    private func takeHold(of model: WeaponModel) {
+        for hand in [rightHand, leftHand] {
+            if let hand { model.root.addChild(hand.entity) }
+        }
+        if let rightHand, let place = HandModel.place(model.kind, "right") { rightHand.entity.transform = place }
+        motion = ReloadMotion(model.kind, progress: nil)
+        #if targetEnvironment(simulator)
+        SimulatorProjection.hands = [rightHand, leftHand].compactMap { $0 }
+        #endif
     }
 
     private func loadAsset(for candidate: WeaponModel) {
@@ -155,13 +170,14 @@ final class WeaponRig {
         switchingAmount = min(1, max(0, switching))
 
         let progress = reloading ? min(1, max(0, reloadProgress)) : 0
-        reloadAmount = reloading && !reducedMotion ? sin(progress * .pi) : 0
+        motion = ReloadMotion(model.kind, progress: reloading && !reducedMotion ? progress : nil)
+        reloadAmount = motion.lean
         if reloading {
             if !wasReloading { magazineDropped = false }
-            if progress >= 0.34 && !magazineDropped {
-                magazineAmount = 1
-                magazineVisible = true
+            if progress >= ReloadMotion.drop && !magazineDropped {
+                // Cade dal punto in cui la mano lo lascia, non da dov'era nel fotogramma prima.
                 applyPose()
+                model.poseMagazine(offset: ReloadMotion.travel(model.kind))
                 if !GamePreferences.shared.reduceEffects && !reducedMotion {
                     let worldPose = camera.matrix * model.root.transform.matrix * model.magazine.transformMatrix(relativeTo: model.root)
                     ejection?.dropMagazine(model.magazine, worldTransform: worldPose)
@@ -169,17 +185,8 @@ final class WeaponRig {
                 magazineDropped = true
             }
             if progress >= 0.87 { actionLocked = false }
-            magazineAmount = progress < 0.34 ? min(1, max(0, (progress - 0.12) / 0.22))
-                : min(1, max(0, (0.90 - progress) / 0.32))
-            magazineVisible = !magazineDropped || progress >= 0.56
-            if reducedMotion {
-                magazineAmount = 0
-                magazineVisible = true
-            }
         } else {
             if wasReloading { actionLocked = false }
-            magazineAmount = 0
-            magazineVisible = true
             magazineDropped = false
         }
         wasReloading = reloading
@@ -214,10 +221,21 @@ final class WeaponRig {
         actionLocked = false
         flashFrames = 0
         reloadAmount = 0
-        magazineAmount = 0
         magazineDropped = false
-        magazineVisible = true
         wasReloading = false
+    }
+
+    private func poseLeftHand(_ kind: WeaponKind) {
+        guard let leftHand else { return }
+        guard let hand = motion.hand, let far = HandModel.place(kind, "magazine") else {
+            leftHand.entity.isEnabled = false
+            return
+        }
+        let near = HandModel.place(kind, "support") ?? far
+        leftHand.entity.isEnabled = true
+        leftHand.show(hand)
+        leftHand.entity.orientation = simd_slerp(near.rotation, far.rotation, hand.reach)
+        leftHand.entity.position = near.translation + (far.translation - near.translation) * hand.reach + hand.offset
     }
 
     private func bounded(_ value: SIMD3<Float>, limit: Float) -> SIMD3<Float> {
@@ -227,22 +245,35 @@ final class WeaponRig {
     private func applyPose() {
         guard let model else { return }
         let reducedMotion = UIAccessibility.isReduceMotionEnabled
-        let hip = SIMD3<Float>(0.118, -0.128, model.profile.longGun ? -0.39 : -0.32)
-        let ads = SIMD3<Float>(0, -model.profile.sightHeight, model.profile.longGun ? -0.43 : -0.36)
+        let long = model.profile.longGun
+        let bullpup = model.kind == .pdw57
+        var hip: SIMD3<Float> = bullpup ? [0.085, -0.080, -0.27] : long ? [0.084, -0.070, -0.30] : [0.070, -0.050, -0.33]
+        // La stanza virtuale inquadra il doppio della fotocamera: l'arma va tenuta piu' vicina
+        // per occupare lo stesso spazio.
+        if room != nil {
+            let closer: SIMD3<Float> = long ? [1.1, 1.15, 0.8] : [1, 1, 0.62]
+            hip *= closer
+        }
+        let ads = SIMD3<Float>(0, -model.sightHeight, long ? -0.43 : -0.36)
+        // Ricaricando l'arma sale e si gira, o il caricatore resterebbe sotto lo schermo.
+        let lift: SIMD3<Float> = bullpup ? [-0.055, 0.085, -0.17] : long ? [-0.03, 0.105, -0.09] : [-0.03, 0.115, -0.10]
         let aimStability = 1 - aimingAmount * 0.80
-        let kick = reducedMotion ? recoil * 0.22 : recoil
+        let kick = recoil * (reducedMotion ? 0.22 : 1) * (model.upgrades.contains(.stock) ? 0.65 : 1)
         let idle = reducedMotion ? 0 : sin(elapsed * 2.4) * 0.0016 * aimStability
         model.root.position = hip + (ads - hip) * aimingAmount + sway * aimStability
-            + SIMD3(0, idle - reloadAmount * 0.072 - switchingAmount * 0.23,
-                    kick * 0.026 + reloadAmount * 0.025 + switchingAmount * 0.06)
-        let pitch = simd_quatf(angle: swayRotation.x * aimStability + kick * 0.10 - reloadAmount * 0.24 - switchingAmount * 0.55,
+            + lift * reloadAmount
+            + SIMD3<Float>(0, idle - switchingAmount * 0.23, kick * 0.026 + switchingAmount * 0.06)
+        let raise: Float = (1 - aimingAmount) * 0.026 + reloadAmount * (long && !bullpup ? 0.14 : 0.245)
+        let pitch = simd_quatf(angle: swayRotation.x * aimStability + kick * 0.10 + raise - switchingAmount * 0.55,
                                axis: SIMD3(1, 0, 0))
-        let yaw = simd_quatf(angle: swayRotation.y * aimStability + (1 - aimingAmount) * 0.045,
+        let turn: Float = (1 - aimingAmount) * (long ? 0.087 : 0.122) + reloadAmount * (long ? 0.42 : 0)
+        let yaw = simd_quatf(angle: swayRotation.y * aimStability + turn,
                              axis: SIMD3(0, 1, 0))
-        let roll = simd_quatf(angle: swayRotation.z * aimStability - reloadAmount * 0.43,
+        let roll = simd_quatf(angle: swayRotation.z * aimStability - reloadAmount * 0.49,
                               axis: SIMD3(0, 0, 1))
         model.root.orientation = yaw * pitch * roll
-        model.poseMagazine(amount: magazineAmount, visible: magazineVisible)
+        model.poseMagazine(offset: motion.magazine)
+        poseLeftHand(model.kind)
         model.poseAction(amount: max(actionLocked ? 1 : 0, actionAmount), triggerAmount: actionAmount)
         model.flash.isEnabled = flashFrames > 0
         if flashFrames > 0 {
@@ -264,34 +295,33 @@ private struct WeaponProfile {
     let longGun: Bool
     let tint: UIColor
     let finish: UIColor
-    let magazineTravel: SIMD3<Float>
 
     init(_ kind: WeaponKind) {
         let white = UIColor(red: 1, green: 0.68, blue: 0.24, alpha: 1)
         let graphite = UIColor(red: 0.11, green: 0.14, blue: 0.16, alpha: 1)
         switch kind {
         case .p9:
-            self = Self(muzzle: [0,0.020,-0.129], magazine: [0,-0.108,0.042], trigger: [0,-0.023,-0.009], ejection: [0.0175,0.028,-0.008], width: 0.033, actionTravel: 0.030, sightHeight: 0.053, longGun: false, tint: white, finish: graphite, magazineTravel: [0.018,-0.070,0])
+            self = Self(muzzle: [0,0.020,-0.129], magazine: [0,-0.108,0.042], trigger: [0,-0.023,-0.009], ejection: [0.0175,0.028,-0.008], width: 0.033, actionTravel: 0.030, sightHeight: 0.053, longGun: false, tint: white, finish: graphite)
         case .m45:
-            self = Self(muzzle: [0,0.020,-0.158], magazine: [0,-0.120,0.042], trigger: [0,-0.023,-0.009], ejection: [0.0175,0.028,-0.008], width: 0.035, actionTravel: 0.036, sightHeight: 0.053, longGun: false, tint: white, finish: UIColor(white: 0.49, alpha: 1), magazineTravel: [0.018,-0.080,0])
+            self = Self(muzzle: [0,0.020,-0.158], magazine: [0,-0.120,0.042], trigger: [0,-0.023,-0.009], ejection: [0.0175,0.028,-0.008], width: 0.035, actionTravel: 0.036, sightHeight: 0.053, longGun: false, tint: white, finish: UIColor(white: 0.49, alpha: 1))
         case .smg9:
-            self = Self(muzzle: [0,0.018,-0.239], magazine: [0,-0.027,-0.042], trigger: [0,-0.031,0.025], ejection: [0.0255,0.023,-0.025], width: 0.051, actionTravel: 0.039, sightHeight: 0.065, longGun: true, tint: white, finish: graphite, magazineTravel: [0.020,-0.103,0])
+            self = Self(muzzle: [0,0.018,-0.239], magazine: [0,-0.027,-0.042], trigger: [0,-0.031,0.025], ejection: [0.0255,0.023,-0.025], width: 0.051, actionTravel: 0.039, sightHeight: 0.065, longGun: true, tint: white, finish: graphite)
         case .pdw57:
-            self = Self(muzzle: [0,0.012,-0.260], magazine: [0,0.048,-0.012], trigger: [0,-0.027,-0.094], ejection: [0.031,0.006,0.020], width: 0.064, actionTravel: 0.028, sightHeight: 0.083, longGun: true, tint: white, finish: graphite, magazineTravel: [0.025,0.082,0.030])
+            self = Self(muzzle: [0,0.012,-0.260], magazine: [0,0.048,-0.012], trigger: [0,-0.027,-0.094], ejection: [0.031,0.006,0.020], width: 0.064, actionTravel: 0.028, sightHeight: 0.083, longGun: true, tint: white, finish: graphite)
         case .ar556:
-            self = Self(muzzle: [0,0.018,-0.367], magazine: [0,-0.027,-0.063], trigger: [0,-0.031,0.025], ejection: [0.0275,0.023,-0.025], width: 0.055, actionTravel: 0.045, sightHeight: 0.065, longGun: true, tint: white, finish: graphite, magazineTravel: [0.023,-0.113,0])
+            self = Self(muzzle: [0,0.018,-0.367], magazine: [0,-0.027,-0.063], trigger: [0,-0.031,0.025], ejection: [0.0275,0.023,-0.025], width: 0.055, actionTravel: 0.045, sightHeight: 0.065, longGun: true, tint: white, finish: graphite)
         case .ak762:
-            self = Self(muzzle: [0,0.018,-0.367], magazine: [0,-0.027,-0.063], trigger: [0,-0.031,0.025], ejection: [0.0275,0.023,-0.025], width: 0.055, actionTravel: 0.050, sightHeight: 0.061, longGun: true, tint: white, finish: UIColor(red: 0.28, green: 0.15, blue: 0.075, alpha: 1), magazineTravel: [0.023,-0.113,-0.015])
+            self = Self(muzzle: [0,0.018,-0.367], magazine: [0,-0.027,-0.063], trigger: [0,-0.031,0.025], ejection: [0.0275,0.023,-0.025], width: 0.055, actionTravel: 0.050, sightHeight: 0.061, longGun: true, tint: white, finish: UIColor(red: 0.28, green: 0.15, blue: 0.075, alpha: 1))
         case .lx1:
-            self = Self(muzzle: [0,0.009,-0.195], magazine: [0,-0.091,0.031], trigger: [0,-0.027,-0.020], ejection: [0.025,0.012,-0.013], width: 0.059, actionTravel: 0.012, sightHeight: 0.063, longGun: false, tint: .cyan, finish: UIColor(white: 0.33, alpha: 1), magazineTravel: [0.018,-0.073,0])
+            self = Self(muzzle: [0,0.009,-0.195], magazine: [0,-0.091,0.031], trigger: [0,-0.027,-0.020], ejection: [0.025,0.012,-0.013], width: 0.059, actionTravel: 0.012, sightHeight: 0.063, longGun: false, tint: .cyan, finish: UIColor(white: 0.33, alpha: 1))
         case .lxc:
-            self = Self(muzzle: [0,0.009,-0.156], magazine: [0,-0.091,0.031], trigger: [0,-0.027,-0.020], ejection: [0.025,0.012,-0.013], width: 0.052, actionTravel: 0.018, sightHeight: 0.063, longGun: false, tint: .systemOrange, finish: UIColor(white: 0.41, alpha: 1), magazineTravel: [0.018,-0.073,0])
+            self = Self(muzzle: [0,0.009,-0.156], magazine: [0,-0.091,0.031], trigger: [0,-0.027,-0.020], ejection: [0.025,0.012,-0.013], width: 0.052, actionTravel: 0.018, sightHeight: 0.063, longGun: false, tint: .systemOrange, finish: UIColor(white: 0.41, alpha: 1))
         }
     }
 
     private init(muzzle: SIMD3<Float>, magazine: SIMD3<Float>, trigger: SIMD3<Float>, ejection: SIMD3<Float>,
                  width: Float, actionTravel: Float, sightHeight: Float, longGun: Bool, tint: UIColor,
-                 finish: UIColor, magazineTravel: SIMD3<Float>) {
+                 finish: UIColor) {
         self.muzzle = muzzle
         self.magazine = magazine
         self.trigger = trigger
@@ -302,7 +332,6 @@ private struct WeaponProfile {
         self.longGun = longGun
         self.tint = tint
         self.finish = finish
-        self.magazineTravel = magazineTravel
     }
 }
 
@@ -311,6 +340,7 @@ private final class WeaponModel {
     private static let logger = Logger(subsystem: "it.vectorar.game", category: "WeaponAssets")
     private static var assets: [WeaponKind: Entity] = [:]
     let kind: WeaponKind
+    let upgrades: Set<WeaponUpgrade>
     let profile: WeaponProfile
     let root = Entity()
     private let fallback = Entity()
@@ -328,8 +358,9 @@ private final class WeaponModel {
     private(set) var muzzleOffset: SIMD3<Float>
     private(set) var ejectionOffset: SIMD3<Float>
 
-    init(kind: WeaponKind) {
+    init(kind: WeaponKind, upgrades: Set<WeaponUpgrade>) {
         self.kind = kind
+        self.upgrades = upgrades
         profile = WeaponProfile(kind)
         muzzleOffset = profile.muzzle
         ejectionOffset = profile.ejection
@@ -384,6 +415,15 @@ private final class WeaponModel {
         }
         root.addChild(asset)
         fallback.removeFromParent()
+        // I pezzi sono tutti nel modello: restano solo quelli comprati.
+        for (upgrade, name) in [(WeaponUpgrade.sight, "AddSight"), (.stock, "AddStock"),
+                                (.extendedMagazine, "AddExtended"), (.quickMagazine, "AddQuick")] {
+            guard let part = asset.findEntity(named: name) else { continue }
+            guard upgrades.contains(upgrade) else { part.removeFromParent(); continue }
+            if upgrade == .extendedMagazine || upgrade == .quickMagazine {
+                part.setParent(magazine, preservingWorldTransform: true)
+            }
+        }
         self.magazine = magazine
         self.trigger = trigger
         self.action = action
@@ -400,10 +440,22 @@ private final class WeaponModel {
         return true
     }
 
-    func poseMagazine(amount: Float, visible: Bool) {
-        magazine.isEnabled = visible
-        magazine.position = magazineRest.translation + profile.magazineTravel * amount
-        magazine.orientation = magazineRest.rotation * simd_quatf(angle: amount * 0.24, axis: [0, 0, 1])
+    /// Assente: il caricatore e' gia' caduto e quello nuovo non e' ancora arrivato.
+    func poseMagazine(offset: SIMD3<Float>?) {
+        magazine.isEnabled = offset != nil
+        if let offset { magazine.position = magazineRest.translation + offset }
+    }
+
+    /// Altezza dell'occhio mirando: col punto rosso si guarda nella finestra, sopra le tacche.
+    var sightHeight: Float {
+        guard upgrades.contains(.sight) else { return profile.sightHeight }
+        return switch kind {
+        case .p9, .m45: 0.064
+        case .smg9, .ar556: 0.076
+        case .ak762: 0.068
+        case .pdw57: 0.094
+        case .lx1, .lxc: 0.074
+        }
     }
 
     func poseAction(amount: Float, triggerAmount: Float) {

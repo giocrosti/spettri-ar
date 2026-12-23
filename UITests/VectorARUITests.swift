@@ -90,12 +90,39 @@ final class VectorARUITests: XCTestCase {
         sleep(1)
         capture("Cassa nella stanza")
         crate.tap()
-        let rifle = app.buttons["shop.ar556"]
+        let rifle = app.buttons["armory.ar556"]
         XCTAssertTrue(rifle.waitForExistence(timeout: 10))
         capture("Cassa")
         rifle.tap()
-        app.buttons["shop.close"].tap()
+        app.buttons["shop.buy"].tap()
+        for part in ["sight", "extendedMagazine", "quickMagazine"] {
+            let button = app.buttons["part.\(part)"]
+            button.tap()
+            let mounted = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == 'montato'"), object: button)
+            XCTAssertEqual(XCTWaiter.wait(for: [mounted], timeout: 5), .completed)
+        }
+        capture("Cassa coi pezzi")
+        app.buttons["armory.close"].tap()
         XCTAssertTrue(app.buttons["ghost.switch"].waitForExistence(timeout: 10))
+        sleep(1)
+        capture("Fucile in mano")
+        app.buttons["ghost.backpack"].tap()
+        let pistol = app.buttons["armory.p9"]
+        XCTAssertTrue(pistol.waitForExistence(timeout: 5))
+        capture("Zaino")
+        pistol.tap()
+        app.buttons["armory.equip"].tap()
+        app.buttons["armory.close"].tap()
+        let weapon = app.staticTexts["ghost.weapon"]
+        XCTAssertTrue(weapon.label.contains("P9"))
+        app.buttons["ghost.switch"].tap()
+        // In pausa il conto alla rovescia non deve scendere.
+        app.buttons["ghost.pause"].tap()
+        let resume = app.buttons["pause.resume"]
+        XCTAssertTrue(resume.waitForExistence(timeout: 5))
+        capture("Pausa")
+        resume.tap()
+        XCTAssertTrue(app.buttons["ghost.pause"].waitForExistence(timeout: 5))
 
         let aim = app.descendants(matching: .any)["ghost.aim"]
         aim.tap()
@@ -113,6 +140,9 @@ final class VectorARUITests: XCTestCase {
         for step in 1...5 { capture("Urlatore \(step)") }
         // Il primo urlatore e' il quinto a entrare e ne stanno in piedi quattro: basta un'uccisione.
         XCTAssertGreaterThanOrEqual(Int(kills.value as? String ?? "") ?? 0, 1)
+        aim.tap()
+        app.buttons["ghost.reload"].tap()
+        for step in 1...5 { capture("Ricarica \(step)") }
         app.buttons["ghost.switch"].tap()
         capture("Cambio arma")
     }

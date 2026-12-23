@@ -10,6 +10,7 @@ final class SimulatorProjection: UIView {
     weak var room: VirtualRoom?
     weak var sceneView: ARView?
     static var ghosts: [GhostVisual] = []
+    static var hands: [HandModel] = []
     static var extraFaces: [(points: [SIMD3<Float>], light: Float)] = []
     private typealias Point = SIMD3<Float>
     private struct Face {
@@ -70,7 +71,7 @@ final class SimulatorProjection: UIView {
         }
         for anchor in sceneView.scene.anchors { visit(anchor) }
         let ghostFaces = Self.ghosts.filter { $0.root.scene != nil && $0.root.isEnabled }.map(\.projectedFaces)
-        for group in ghostFaces + [Self.extraFaces] {
+        for group in ghostFaces + Self.hands.map(\.projectedFaces) + [Self.extraFaces] {
             for face in group {
                 let local = face.points.map { inverse * SIMD4<Float>($0, 1) }
                 guard local.allSatisfy({ $0.z < -0.035 }) else { continue }

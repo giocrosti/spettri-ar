@@ -37,6 +37,8 @@ MATERIALS: dict[str, tuple[Color, float, float, Color]] = {
     "Cyan": ((0.14, 0.65, 0.72), 0.12, 0.27, (0.12, 0.7, 0.8)),
     "Amber": ((0.72, 0.27, 0.045), 0.12, 0.3, (0.8, 0.29, 0.035)),
     "White": ((0.75, 0.77, 0.76), 0.05, 0.32, (0.09, 0.09, 0.09)),
+    "Red": ((0.75, 0.03, 0.02), 0.0, 0.3, (1.0, 0.05, 0.03)),
+    "Band": ((0.42, 0.66, 0.80), 0.0, 0.45, (0.05, 0.10, 0.13)),
     "Void": ((0.004, 0.005, 0.006), 0.0, 0.94, (0, 0, 0)),
 }
 
@@ -120,7 +122,10 @@ class Weapon:
         self.name = name
         self.groups = {g.name: g for g in (
             Group("Body"), Group(action), Group("Magazine", magazine),
-            Group("Trigger", trigger), Group("Muzzle", muzzle), Group("Ejection", ejection)
+            Group("Trigger", trigger), Group("Muzzle", muzzle), Group("Ejection", ejection),
+            # Miglioramenti del negozio: l'app tiene solo quelli comprati. I due del
+            # caricatore ne condividono l'origine, perche' si muovono con lui.
+            Group("AddSight"), Group("AddStock"), Group("AddExtended", magazine), Group("AddQuick", magazine)
         )}
         self.action = action
         self.serial = 0
@@ -239,6 +244,15 @@ class Weapon:
                    (z+0.009, y-0.019), (z+0.002, y-0.024), (z-0.006, y-0.015)],
                    0.007, "Steel", 0.001, "Trigger")
 
+    def red_dot(self, z: float, y: float) -> None:
+        # Finestra aperta, senza vetro: una superficie trasparente davanti all'occhio costa e vela il bersaglio.
+        self.box("DotBase", (0, y + 0.005, z), (0.026, 0.010, 0.036), "BlackSteel", 0.002, "AddSight")
+        for side in (-1, 1):
+            self.box("DotPost", (side * 0.0155, y + 0.024, z - 0.004), (0.0035, 0.031, 0.016), "BlackSteel", 0.001, "AddSight")
+        self.box("DotRoof", (0, y + 0.0405, z - 0.004), (0.0345, 0.0035, 0.018), "BlackSteel", 0.001, "AddSight")
+        self.cylinder("DotKnob", (0.019, y + 0.007, z + 0.004), 0.005, 0.007, "Steel", "AddSight", axis="x", sides=14)
+        self.box("Dot", (0, y + 0.024, z - 0.004), (0.0022, 0.0022, 0.0022), "Red", 0.0006, "AddSight")
+
     def serrations(self, z: float, y: float, width: float, group: str, count: int = 7) -> None:
         for side in (-1, 1):
             for i in range(count):
@@ -328,6 +342,14 @@ def pistol(name: str, metal: bool) -> Weapon:
     else:
         w.box("AccessoryRail", (0, -0.024, -0.077), (0.024, 0.007, 0.045), "Polymer")
     w.wear(width * 0.96, (front + 0.014, front + 0.058), (0.010, 0.035), "Slide", 7)
+    w.red_dot(0.018, 0.040)
+    w.box("FrameWeight", (0, -0.029, front + 0.044), (width * 0.86, 0.017, 0.070), "FDE", 0.003, "AddStock")
+    w.prism("GripBeaver", [(0.045, -0.018), (0.060, -0.014), (0.076, -0.030), (0.074, -0.095), (0.062, -0.095), (0.052, -0.040)],
+            width * 0.80, "FDE", 0.003, "AddStock")
+    w.box("LongMagazine", (0, mag[1] - 0.019, mag[2] + 0.002), (width * 0.72, 0.034, 0.034), "BlackSteel", 0.003, "AddExtended")
+    w.box("LongFoot", (0, mag[1] - 0.038, mag[2] + 0.002), (width * 0.94, 0.008, 0.041), frame, 0.002, "AddExtended")
+    w.box("QuickBand", (0, mag[1], mag[2]), (width * 0.98, 0.007, 0.043), "Band", 0.002, "AddQuick")
+    w.box("QuickTab", (0, mag[1] + 0.002, mag[2] - 0.028), (0.012, 0.005, 0.018), "Band", 0.002, "AddQuick")
     return w
 
 
@@ -400,6 +422,20 @@ def carbine(name: str) -> Weapon:
     w.cylinder("MuzzleSleeve", (0, 0.018, front + 0.008), 0.017, 0.025, "Steel", bore=0.007)
     w.small_hardware(width, [-0.077, 0.021, 0.072], -0.005)
     w.wear(width, (-0.085, 0.083), (0.029, 0.035), "Body", 11)
+    w.red_dot(0.004, 0.044 if wood else 0.052)
+    w.box("ThickPad", (0, -0.014, rear + 0.013), (0.046, 0.112, 0.020), "FDE", 0.005, "AddStock")
+    # Il calcio di legno scende verso l'arma: li' il rialzo poggia solo sulla parte alta.
+    w.box("CheekRiser", (0, 0.050, 0.212 if wood else (rear + 0.130) / 2 + 0.010), (0.038, 0.020, 0.062 if wood else rear - 0.145),
+          "FDE", 0.005, "AddStock")
+    w.prism("StockStrut", [(rear - 0.012, -0.060), (rear + 0.004, -0.060), (0.150, -0.036), (0.140, -0.028)],
+            0.018, "FDE", 0.003, "AddStock")
+    foot = -0.032 - (0.119 if smg else 0.142)
+    lean = mag_z - (0.029 if smg else (0.070 if wood else 0.034))
+    w.prism("LongMagazine", [(lean - 0.022, foot), (lean + 0.021, foot + 0.003), (lean + 0.010, foot - 0.050), (lean - 0.034, foot - 0.046)],
+            0.031 if smg else 0.035, "BlackSteel", 0.004, "AddExtended")
+    w.box("LongFoot", (0, foot - 0.050, lean - 0.012), (0.038, 0.008, 0.050), "Steel", 0.002, "AddExtended")
+    w.box("QuickBand", (0, foot + 0.004, lean), (0.040, 0.013, 0.053), "Band", 0.002, "AddQuick")
+    w.box("QuickTab", (0, foot + 0.004, lean - 0.034), (0.014, 0.006, 0.020), "Band", 0.002, "AddQuick")
     return w
 
 
@@ -425,7 +461,18 @@ def bullpup() -> Weapon:
     w.box("MagazineLatch", (0, 0.047, 0.120), (0.046, 0.012, 0.024), "DarkPolymer")
     w.cylinder("Barrel", (0, 0.012, -0.228), 0.012, 0.052, "Steel", bore=0.005)
     w.cylinder("MuzzleRing", (0, 0.012, -0.252), 0.018, 0.018, "BlackSteel", bore=0.008)
+    # Il caricatore sta sopra: senza un sostegno le mire resterebbero a mezz'aria mentre si ricarica.
+    w.box("RearRiser", (0, 0.055, 0.127), (0.030, 0.031, 0.013), "BlackSteel")
+    w.box("FrontRiser", (0, 0.053, -0.190), (0.012, 0.036, 0.014), "BlackSteel")
     w.sights(0.125, -0.190, 0.070)
+    w.box("DotRiser", (0, 0.056, 0.152), (0.028, 0.030, 0.034), "BlackSteel", 0.003, "AddSight")
+    w.red_dot(0.152, 0.070)
+    w.box("ThickPad", (0, -0.004, 0.194), (0.066, 0.106, 0.018), "FDE", 0.005, "AddStock")
+    w.prism("BullpupStrut", [(0.060, -0.040), (0.150, -0.046), (0.186, -0.056), (0.180, -0.068), (0.076, -0.058)],
+            0.030, "FDE", 0.004, "AddStock")
+    w.box("TallCassette", (0, 0.074, -0.007), (0.046, 0.014, 0.206), "Smoke", 0.004, "AddExtended")
+    w.box("QuickBand", (0, 0.055, -0.095), (0.058, 0.036, 0.014), "Band", 0.003, "AddQuick")
+    w.box("QuickTab", (-0.034, 0.055, -0.095), (0.016, 0.006, 0.012), "Band", 0.002, "AddQuick")
     w.small_hardware(0.064, [-0.185, -0.019, 0.098], -0.004)
     w.wear(0.064, (-0.188, 0.122), (0.015, 0.028), "Body", 7)
     return w
@@ -468,6 +515,11 @@ def laser(name: str) -> Weapon:
     w.sights(rear - 0.010, front + 0.035, 0.050, accent)
     w.small_hardware(width, [-0.063, 0.035], -0.020)
     w.wear(width, (front + 0.028, 0.035), (0.025, 0.032), "Body", 6)
+    w.red_dot(0.010, 0.050)
+    w.box("LongCell", (0, mag[1] - 0.017, mag[2] + 0.004), (0.034, 0.028, 0.040), "BlackSteel", 0.003, "AddExtended")
+    w.box("LongCellCap", (0, mag[1] - 0.033, mag[2] + 0.004), (0.041, 0.007, 0.046), accent, 0.002, "AddExtended")
+    w.box("QuickBand", mag, (0.043, 0.006, 0.047), "Band", 0.002, "AddQuick")
+    w.box("QuickTab", (0, mag[1] + 0.002, mag[2] - 0.030), (0.013, 0.005, 0.018), "Band", 0.002, "AddQuick")
     return w
 
 

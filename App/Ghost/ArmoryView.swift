@@ -1,0 +1,264 @@
+import SwiftUI
+import UIKit
+import VectorARCore
+
+/// Un'arma com'e' adesso: l'immagine di base e sopra i pezzi montati.
+private struct WeaponArt: View {
+    let kind: WeaponKind
+    var upgrades: Set<WeaponUpgrade> = []
+
+    var body: some View {
+        ZStack {
+            picture(kind.rawValue)
+            // Il mirino per ultimo: e' il piu' vicino a chi guarda.
+            ForEach([WeaponUpgrade.stock, .extendedMagazine, .quickMagazine, .sight].filter(upgrades.contains), id: \.self) { upgrade in
+                picture("\(kind.rawValue)_\(upgrade.rawValue)")
+            }
+        }.accessibilityHidden(true)
+    }
+
+    @ViewBuilder private func picture(_ name: String) -> some View {
+        if let image = ArtShelf.image(name) { Image(uiImage: image).resizable().scaledToFit() }
+    }
+}
+
+@MainActor
+private enum ArtShelf {
+    private static var images: [String: UIImage] = [:]
+
+    static func image(_ name: String) -> UIImage? {
+        if let image = images[name] { return image }
+        guard let url = Bundle.main.url(forResource: name, withExtension: "png", subdirectory: "WeaponArt")
+                ?? Bundle.main.url(forResource: name, withExtension: "png"),
+              let image = UIImage(contentsOfFile: url.path) else { return nil }
+        images[name] = image
+        return image
+    }
+}
+
+/// Zaino e cassa: a sinistra le armi, a destra quella scelta con caratteristiche e pezzi.
+/// La stessa vista per entrambi, perche' le stesse informazioni stiano sempre nello stesso posto.
+struct ArmoryView: View {
+    @ObservedObject var trial: GhostTrial
+    let shop: Bool
+    @State private var chosen: WeaponKind?
+    private let ice = Color(red: 0.72, green: 0.90, blue: 1)
+
+    private var state: GhostTrialState { trial.state }
+    private var kinds: [WeaponKind] { shop ? [.p9] + GhostShop.stock : state.owned }
+    private var kind: WeaponKind { chosen ?? state.weapon }
+    private var owned: Bool { state.owned.contains(kind) }
+    private var mounted: Set<WeaponUpgrade> { state.upgrades[kind] ?? [] }
+
+    var body: some View {
+        ZStack {
+            LinearGradient(colors: [Color(red: 0.10, green: 0.13, blue: 0.17), Color(red: 0.04, green: 0.05, blue: 0.07)],
+                           startPoint: .topLeading, endPoint: .bottomTrailing).ignoresSafeArea()
+            VStack(spacing: 8) {
+                header
+                HStack(alignment: .top, spacing: 12) {
+                    list.frame(width: 232)
+                    detail
+                }
+            }.padding(.horizontal, 14).padding(.vertical, 10)
+        }
+    }
+
+    private var header: some View {
+        HStack(spacing: 14) {
+            Label(shop ? "Cassa d’armi" : "Zaino", systemImage: shop ? "shippingbox.fill" : "backpack.fill")
+                .font(.title3.weight(.bold))
+            Spacer()
+            Label("\(state.money) €", systemImage: "banknote.fill")
+                .font(.headline.monospacedDigit()).foregroundStyle(.yellow)
+            Button { trial.closePanel() } label: {
+                Text("Torna al gioco").font(.subheadline.weight(.bold)).foregroundStyle(.black)
+                    .padding(.horizontal, 16).padding(.vertical, 9).background(ice, in: Capsule())
+            }.accessibilityIdentifier("armory.close")
+        }
+    }
+
+    // MARK: - Elenco
+
+    private var list: some View {
+        ScrollView {
+            VStack(spacing: 6) {
+                ForEach(kinds, id: \.self) { item in
+                    Button { chosen = item } label: { cell(item) }
+                        .buttonStyle(.plain).accessibilityIdentifier("armory.\(item.rawValue)")
+                        .accessibilityLabel(item.label)
+                }
+                if !shop {
+                    ForEach(state.owned.count..<(Arsenal.bought + 1), id: \.self) { _ in
+                        Text("Posto libero").font(.subheadline).foregroundStyle(.white.opacity(0.45))
+                            .frame(maxWidth: .infinity, minHeight: 66)
+                            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(.white.opacity(0.2), style: .init(lineWidth: 1, dash: [5])))
+                    }
+                }
+            }.padding(1)
+        }.scrollIndicators(.hidden)
+    }
+
+    private func cell(_ item: WeaponKind) -> some View {
+        let mine = state.owned.contains(item)
+        return HStack(spacing: 6) {
+            WeaponArt(kind: item, upgrades: state.upgrades[item] ?? []).frame(width: 100, height: 50)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(item.label).font(.subheadline.weight(.bold)).lineLimit(2).minimumScaleFactor(0.8)
+                if item == state.weapon {
+                    Text("In mano").font(.caption.weight(.semibold)).foregroundStyle(ice)
+                } else if mine {
+                    Text(shop ? "Nello zaino" : state.supplies[item] ?? "").font(.caption.monospacedDigit()).foregroundStyle(.white.opacity(0.75))
+                } else {
+                    Text("\(GhostShop.price(item)) €").font(.caption.weight(.semibold).monospacedDigit())
+                        .foregroundStyle(state.money >= GhostShop.price(item) ? Color.yellow : Color.white.opacity(0.5))
+                }
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(8).frame(minHeight: 66)
+        .background(.white.opacity(mine ? 0.13 : 0.06), in: RoundedRectangle(cornerRadius: 10))
+        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(item == kind ? ice : .clear, lineWidth: 2))
+        .contentShape(Rectangle())
+    }
+
+    // MARK: - Scheda
+
+    private var detail: some View {
+        VStack(spacing: 8) {
+            HStack(alignment: .center, spacing: 14) {
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(kind.label).font(.title2.weight(.heavy)).lineLimit(1).minimumScaleFactor(0.7)
+                        .accessibilityIdentifier("armory.name")
+                    Text(owned ? "\(Self.mode(kind.configuration.mode)) · \(state.supplies[kind] ?? "")" : Self.mode(kind.configuration.mode))
+                        .font(.caption.monospacedDigit()).foregroundStyle(.white.opacity(0.7))
+                    WeaponArt(kind: kind, upgrades: mounted).frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+                VStack(spacing: 7) {
+                    traits
+                    Spacer(minLength: 0)
+                    command
+                }.frame(width: 226)
+            }
+            .padding(12)
+            .background(.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 12))
+            parts
+        }.frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    /// Nella cassa la tacca segna l'arma che si ha in mano: comprare senza un confronto e' tirare a indovinare.
+    private var traits: some View {
+        let sheet = WeaponTrait.sheet(kind, upgrades: mounted)
+        let hand = WeaponTrait.sheet(state.weapon, upgrades: state.upgrades[state.weapon] ?? [])
+        return VStack(spacing: 5) {
+            ForEach(Array(zip(sheet, hand)), id: \.0.id) { trait, mine in
+                VStack(spacing: 2) {
+                    HStack {
+                        Text(trait.name).foregroundStyle(.white.opacity(0.75))
+                        Spacer()
+                        Text(trait.value).fontWeight(.bold).monospacedDigit()
+                    }.font(.caption)
+                    GeometryReader { box in
+                        ZStack(alignment: .leading) {
+                            Capsule().fill(.white.opacity(0.15))
+                            Capsule().fill(shop && kind != state.weapon && trait.level > mine.level + 0.005 ? Color.green : ice)
+                                .frame(width: box.size.width * CGFloat(trait.level))
+                            if shop && kind != state.weapon {
+                                Rectangle().fill(.white).frame(width: 2, height: 9)
+                                    .offset(x: box.size.width * CGFloat(mine.level) - 1)
+                            }
+                        }
+                    }.frame(height: 5)
+                }.accessibilityElement(children: .combine)
+            }
+            if shop && kind != state.weapon {
+                Text("La tacca bianca è l’arma che hai in mano").font(.caption2).foregroundStyle(.white.opacity(0.6))
+            }
+        }
+    }
+
+    @ViewBuilder private var command: some View {
+        if !owned {
+            let price = GhostShop.price(kind)
+            let replaced = state.owned.count > Arsenal.bought ? (state.weapon == .p9 ? state.owned[1] : state.weapon) : nil
+            VStack(spacing: 3) {
+                if let replaced {
+                    Text("Prende il posto di \(replaced.label), pezzi compresi").font(.caption2).foregroundStyle(.orange)
+                        .lineLimit(1).minimumScaleFactor(0.7)
+                }
+                button("Compra · \(price) €", id: "shop.buy", enabled: state.money >= price) { trial.buy(kind) }
+            }
+        } else {
+            HStack(spacing: 8) {
+                if shop && kind != .p9 {
+                    let full = state.stocked.contains(kind)
+                    let price = GhostShop.refillPrice(kind)
+                    button(full ? "Colpi al completo" : "Munizioni · \(price) €", id: "shop.refill",
+                           enabled: !full && state.money >= price) { trial.buy(kind) }
+                }
+                if kind != state.weapon {
+                    button("Impugna", id: "armory.equip", enabled: true) { trial.equip(kind) }
+                } else if !shop || kind == .p9 {
+                    Text("In mano").font(.subheadline.weight(.bold)).foregroundStyle(ice).frame(maxWidth: .infinity, minHeight: 38)
+                }
+            }
+        }
+    }
+
+    private func button(_ title: String, id: String, enabled: Bool, perform: @escaping () -> Void) -> some View {
+        Button(action: perform) {
+            Text(title).font(.subheadline.weight(.bold).monospacedDigit()).lineLimit(1).minimumScaleFactor(0.7)
+                .padding(.horizontal, 8).frame(maxWidth: .infinity, minHeight: 38)
+                .foregroundStyle(enabled ? Color.black : Color.white.opacity(0.55))
+                .background(enabled ? Color.yellow : Color.white.opacity(0.12), in: RoundedRectangle(cornerRadius: 9))
+        }.buttonStyle(.plain).disabled(!enabled).accessibilityIdentifier(id)
+    }
+
+    // MARK: - Pezzi
+
+    private var parts: some View {
+        HStack(spacing: 6) {
+            ForEach(WeaponUpgrade.available(kind), id: \.self) { upgrade in part(upgrade) }
+        }.frame(height: 104)
+    }
+
+    private func part(_ upgrade: WeaponUpgrade) -> some View {
+        let has = mounted.contains(upgrade)
+        let price = GhostShop.price(upgrade, on: kind)
+        let enabled = shop && owned && !has && state.money >= price
+        return Button { trial.upgrade(kind, with: upgrade) } label: {
+            VStack(spacing: 2) {
+                HStack(spacing: 4) {
+                    if let image = ArtShelf.image("part_\(upgrade.rawValue)") {
+                        Image(uiImage: image).resizable().scaledToFit().frame(width: 30, height: 30)
+                    }
+                    Text(upgrade.title(kind)).font(.caption2.weight(.bold)).lineLimit(2).minimumScaleFactor(0.75)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                Text(upgrade.effect).font(.system(size: 10)).foregroundStyle(.white.opacity(0.75))
+                    .lineLimit(3).minimumScaleFactor(0.8).multilineTextAlignment(.leading)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                Text(has ? "Montato" : !shop ? "Non montato" : owned ? "\(price) €" : "\(price) € · serve l’arma")
+                    .font(.caption.weight(.bold).monospacedDigit())
+                    .lineLimit(1).minimumScaleFactor(0.6)
+                    .foregroundStyle(has ? ice : enabled ? Color.yellow : Color.white.opacity(0.5))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .padding(7).frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(.white.opacity(has ? 0.16 : 0.06), in: RoundedRectangle(cornerRadius: 10))
+            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(has ? ice.opacity(0.7) : .clear, lineWidth: 1.5))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).disabled(!enabled)
+        .accessibilityIdentifier("part.\(upgrade.rawValue)").accessibilityValue(has ? "montato" : "")
+    }
+
+    private static func mode(_ mode: FireMode) -> String {
+        switch mode {
+        case .semi: "Colpo singolo"
+        case .auto: "A raffica"
+        case .burst(let count): "Raffica da \(count)"
+        case .charge: "A carica"
+        }
+    }
+}

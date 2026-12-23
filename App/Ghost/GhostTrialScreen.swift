@@ -44,14 +44,19 @@ struct GhostTrialScreen: View {
             RadialGradient(colors: [.clear, .red.opacity(0.75)], center: .center, startRadius: 90, endRadius: 460)
                 .opacity(max(slapFlash, state.stage == .playing && state.health <= 50 ? 0.35 : 0))
                 .ignoresSafeArea().allowsHitTesting(false)
-            if [.firstEdge, .secondEdge, .crate, .playing].contains(state.stage) && !state.shopping { reticle.ignoresSafeArea().allowsHitTesting(false) }
+            if [.firstEdge, .secondEdge, .crate, .playing].contains(state.stage) && state.panel == nil { reticle.ignoresSafeArea().allowsHitTesting(false) }
             if let bearing = state.bearing { direction(bearing).allowsHitTesting(false) }
             VStack {
                 top
                 Spacer()
                 controls
             }.padding(16)
-            if state.shopping { GhostShopView(trial: trial) }
+            switch state.panel {
+            case .shop: ArmoryView(trial: trial, shop: true)
+            case .backpack: ArmoryView(trial: trial, shop: false)
+            case .paused: pauseMenu
+            case nil: EmptyView()
+            }
         }
         .foregroundStyle(.white)
         .navigationBarBackButtonHidden()
@@ -76,6 +81,10 @@ struct GhostTrialScreen: View {
                 Image(systemName: "xmark").font(.headline).frame(width: 44, height: 44)
                     .background(.black.opacity(0.6), in: Circle())
             }.accessibilityLabel("Esci").accessibilityIdentifier("ghost.exit")
+            if state.stage == .playing {
+                corner("pause.fill", "Pausa", id: "ghost.pause") { trial.show(.paused) }
+                corner("backpack.fill", "Zaino", id: "ghost.backpack") { trial.show(.backpack) }
+            }
             Spacer()
             Text(state.tracking ? state.message : "Posizione persa. Muovi piano il telefono e inquadra la stanza.")
                 .font(.subheadline.weight(.semibold)).multilineTextAlignment(.center)
@@ -105,6 +114,28 @@ struct GhostTrialScreen: View {
             .padding(.horizontal, 12).padding(.vertical, 7)
             .background(.black.opacity(0.6), in: RoundedRectangle(cornerRadius: 12))
             .opacity([.playing, .lost].contains(state.stage) ? 1 : 0)
+        }
+    }
+
+    private func corner(_ icon: String, _ title: String, id: String, perform: @escaping () -> Void) -> some View {
+        Button(action: perform) {
+            Image(systemName: icon).font(.headline).frame(width: 44, height: 44).background(.black.opacity(0.6), in: Circle())
+        }.accessibilityLabel(title).accessibilityIdentifier(id)
+    }
+
+    private var pauseMenu: some View {
+        ZStack {
+            Color.black.opacity(0.72).ignoresSafeArea()
+            VStack(spacing: 16) {
+                Text("PAUSA").font(.system(size: 34, weight: .black, design: .serif))
+                Text("Ondata \(state.wave) · \(state.kills) fantasmi · \(state.money) €")
+                    .font(.headline.monospacedDigit()).foregroundStyle(.white.opacity(0.8))
+                HStack(spacing: 14) {
+                    action("Riprendi", "play.fill", id: "pause.resume") { trial.closePanel() }
+                    action("Zaino", "backpack.fill", id: "pause.backpack", quiet: true) { trial.show(.backpack) }
+                    action("Esci", "xmark", id: "pause.exit", quiet: true) { dismiss() }
+                }
+            }
         }
     }
 
@@ -303,71 +334,6 @@ struct GhostTrialScreen: View {
         }
         .font(.system(size: 34, weight: .heavy)).foregroundStyle(ice).shadow(color: .black, radius: 3)
         .padding(.horizontal, 24).accessibilityHidden(true)
-    }
-}
-
-/// Il contenuto di una cassa. Il gioco e' fermo finche' resta aperta.
-private struct GhostShopView: View {
-    @ObservedObject var trial: GhostTrial
-    private let ice = Color(red: 0.72, green: 0.90, blue: 1)
-
-    var body: some View {
-        VStack(spacing: 10) {
-            HStack {
-                Text("Cassa d’armi").font(.title3.weight(.bold))
-                Spacer()
-                Label("\(trial.state.money) €", systemImage: "banknote.fill")
-                    .font(.headline.monospacedDigit()).foregroundStyle(.yellow)
-                Button("Chiudi") { trial.closeShop() }
-                    .font(.headline).foregroundStyle(.black).padding(.horizontal, 18).padding(.vertical, 10)
-                    .background(ice, in: Capsule()).accessibilityIdentifier("shop.close")
-            }
-            Text("Porti la pistola e due armi. Con le mani piene, la nuova sostituisce quella che impugni.")
-                .font(.caption).foregroundStyle(.white.opacity(0.7)).frame(maxWidth: .infinity, alignment: .leading)
-            ScrollView {
-                LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 8) {
-                    ForEach(GhostShop.stock, id: \.self) { kind in row(kind) }
-                }
-            }
-        }
-        .padding(18)
-        .frame(maxWidth: 720, maxHeight: .infinity)
-        .background(Color(red: 0.06, green: 0.08, blue: 0.11).opacity(0.94), in: RoundedRectangle(cornerRadius: 18))
-        .padding(14)
-    }
-
-    private func row(_ kind: WeaponKind) -> some View {
-        let spec = kind.configuration
-        let owned = trial.state.owned.contains(kind)
-        let full = trial.state.stocked.contains(kind)
-        let price = owned ? GhostShop.refillPrice(kind) : GhostShop.price(kind)
-        let enabled = !full && trial.state.money >= price
-        return Button { trial.buy(kind) } label: {
-            HStack {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(spec.name).font(.headline)
-                    Text("Danno \(Int(spec.damage)) · \(spec.magazineCapacity) colpi · \(Self.mode(spec.mode))")
-                        .font(.caption).foregroundStyle(.white.opacity(0.7))
-                }
-                Spacer()
-                VStack(alignment: .trailing, spacing: 2) {
-                    if owned { Text(full ? "Al completo" : "Munizioni").font(.caption).foregroundStyle(ice) }
-                    if !full { Text("\(price) €").font(.headline.monospacedDigit()).foregroundStyle(enabled ? Color.yellow : Color.gray) }
-                }
-            }
-            .padding(12).background(Color.white.opacity(owned ? 0.14 : 0.07), in: RoundedRectangle(cornerRadius: 12))
-            .opacity(enabled || owned ? 1 : 0.6)
-        }
-        .buttonStyle(.plain).disabled(!enabled).accessibilityIdentifier("shop.\(kind.rawValue)")
-    }
-
-    private static func mode(_ mode: FireMode) -> String {
-        switch mode {
-        case .semi: "colpo singolo"
-        case .auto: "a raffica"
-        case .burst(let count): "raffica da \(count)"
-        case .charge: "a carica"
-        }
     }
 }
 
