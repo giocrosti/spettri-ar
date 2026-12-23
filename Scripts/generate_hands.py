@@ -74,11 +74,11 @@ def pull(*at):
 PLACES = {
     "p9": {"right": grip(0, -0.064, 0.028), "magazine": pull(0, -0.130, 0.040)},
     "m45": {"right": grip(0, -0.064, 0.028), "magazine": pull(0, -0.142, 0.040)},
-    "lx1": {"right": grip(0, -0.068, 0.030), "magazine": pull(0, -0.115, 0.036)},
-    "lxc": {"right": grip(0, -0.068, 0.030), "magazine": pull(0, -0.115, 0.036)},
-    "smg9": {"right": grip(0, -0.074, 0.070), "support": rest(0, -0.022, -0.145), "magazine": pull(0, -0.115, -0.052)},
-    "ar556": {"right": grip(0, -0.074, 0.070), "support": rest(0, -0.022, -0.200), "magazine": pull(0, -0.125, -0.082)},
-    "ak762": {"right": grip(0, -0.074, 0.070), "support": rest(0, -0.022, -0.200), "magazine": pull(0, -0.125, -0.095)},
+    "lx1": {"right": grip(0, -0.068, 0.030), "magazine": pull(0, -0.122, 0.056)},
+    "lxc": {"right": grip(0, -0.074, 0.070), "support": rest(0, -0.046, -0.190), "magazine": pull(-0.002, -0.085, -0.070)},
+    "smg9": {"right": grip(0, -0.074, 0.070), "support": rest(0, -0.018, -0.160), "magazine": pull(0, -0.115, -0.068)},
+    "ar556": {"right": grip(0, -0.074, 0.070), "support": rest(0, -0.022, -0.200), "magazine": pull(0, -0.125, -0.060)},
+    "ak762": {"right": grip(0, -0.074, 0.070), "support": rest(0, -0.034, -0.205), "magazine": pull(0, -0.125, -0.092)},
     # Il caricatore sta sopra: la mano lo prende di lato, con le dita oltre il bordo.
     "pdw57": {"right": grip(0, -0.070, -0.060), "support": rest(0, -0.034, -0.178),
               "magazine": ((0.88, -0.47, 0), (0, 0.1, 1), (0, 0.050, -0.055), FIST)},

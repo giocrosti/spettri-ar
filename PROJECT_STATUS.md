@@ -1,15 +1,16 @@
-# SPETTRI AR 0.7.0
+# SPETTRI AR 0.8.0
 
 Copia separata di VECTOR AR (da `f7de77c`), repository `giocrosti/spettri-ar`. Bundle `it.spettriar.game`: si installa accanto all'originale. Target e scheme si chiamano ancora `VectorAR`.
 
 ## Cosa contiene
 
-Scansione, fino a 4 ingressi (porte e finestre) e 3 casse, ondate crescenti a tre livelli, urlatori che colpiscono da lontano, soldi, 7 armi da comprare oltre alla P9, 5 miglioramenti per arma, zaino, pausa, mani sull'arma con ricarica animata, stanza virtuale per provare senza LiDAR.
+Scansione di una stanza o della casa intera, che si puo' salvare e riconoscere la volta dopo, fino a 8 ingressi (porte e finestre) e 5 casse, ondate crescenti a tre livelli, urlatori che colpiscono da lontano, soldi, 7 armi da comprare oltre alla P9, 5 miglioramenti per arma, zaino, conferma degli acquisti, pausa, mani sull'arma con ricarica animata, stanza virtuale per provare senza LiDAR.
 
 - `Core/.../GhostMatch.swift`: partita, soldi, vita, urli. `GhostHorde.swift`: livelli, ondate, posti, turni. `Ghost.swift`: varco, comportamento, percorso. `ScreamWave.swift`: onda sonora. `Arsenal.swift`: armi, scorte, listino. `GhostCloth.swift`: stoffa, stretta del 20% (`slimness`).
 - `Core/.../WeaponUpgrade.swift`: miglioramenti e scheda dell'arma. `ReloadMotion.swift`: tempi della ricarica.
 - `App/Rendering/HandModel.swift`, `WeaponRig.swift`: mani e arma in prima persona. `App/Ghost/ArmoryView.swift`: zaino e cassa.
-- `Scripts/generate_hands.py`, `generate_weapons.py`, `render_weapon_art.py`: modelli e immagini delle armi.
+- `Core/.../HouseMesh.swift`, `FloorPlan.swift`, `HouseRoutes.swift`: mesh della casa a tessere, pianta, strade verso il giocatore. `App/House`: salvataggio e occlusione. I fantasmi lontani e non visti seguono la strada piu' breve; in vista valgono le regole complete.
+- Armi: modelli CC BY 4.0 (`Resources/LICENZE.md`, crediti in Impostazioni). `Scripts/build_weapons.py` (dentro Blender) li gira, li divide e aggiunge i pezzi; `pack_weapons.py` toglie i marchi e scrive gli USDZ; `draw_weapons.py` (Blender) disegna il negozio. Gli originali stanno in `Build/armi`, fuori da git. `generate_hands.py`: mani e loro posto sulle armi.
 - `App/Ghost`: resa, ingressi, casse, onde, partita, schermate, misure di fluidita'.
 
 ## Verifiche
@@ -22,7 +23,9 @@ Scansione, fino a 4 ingressi (porte e finestre) e 3 casse, ondate crescenti a tr
 - 0.6.0, commit `7adecb0`, lo stesso dell'IPA: superati in CI compilazione iPhone, 183 test Core (uno saltato) e 4 test UI (run 51286571059). `FloorKind` distingue mobili (attraversabili) da muri e zone senza pavimento (mai).
 - 0.6.0 provata dall'utente: "funziona bene"; 51 fps, scatti 13% (54% dopo uno sparo), calcolo 2,6 ms, nitidezza 80%; perde all'ondata 6 a Difficile.
 - 0.7.0: superati in CI compilazione iPhone, test Core e 4 test UI (run 51316239152); schermate di cassa, zaino, pausa e ricarica guardate. Dopo quella run sono cambiati solo testi dei miglioramenti: l'esito della build finale e' nella pagina Actions.
-- Da provare la 0.7.0 su iPhone: posizione di mani e arma, animazione della ricarica, fluidita' con le mani, prezzi dei miglioramenti.
+- 0.7.0 provata dall'utente: arma e mani vanno bene; 29 fps, scatti 99%, calcolo 3,8 ms, calore 2/3. Causa: a telefono caldo sceglievamo noi la camera a 30 fps. Perde all'ondata 8 a Difficile.
+- 0.8.0: esito della build finale nella pagina Actions.
+- Da provare la 0.8.0 su iPhone: scansione della casa, salvataggio e riconoscimento, fantasmi fra le stanze, 60 fps e calore, armi nuove in mano e in mira.
 - I Mac arm64 di GitHub sono spesso occupati: `runner=macos-15-intel` va bene per core e IPA, ma la prova UI li' supera i 40 minuti.
 
 Il codice dei droni e' ancora presente ma non raggiungibile dal menu.

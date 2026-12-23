@@ -3,7 +3,7 @@ import struct
 import unittest
 import wave
 from pathlib import Path
-from Scripts.generate_weapons import validate
+from Scripts.pack_weapons import validate
 
 ROOT = Path(__file__).resolve().parents[1] / 'Resources'
 WEAPONS = ('p9', 'm45', 'smg9', 'pdw57', 'ar556', 'ak762', 'lx1', 'lxc')
@@ -28,11 +28,29 @@ class WeaponAssets(unittest.TestCase):
         for part in ('sight', 'stock', 'extendedMagazine', 'quickMagazine', 'rounds'):
             self.assertTrue((ROOT / 'WeaponArt' / f'part_{part}.png').exists())
 
+    def test_simulator_shapes(self):
+        for name in WEAPONS:
+            data = (ROOT / 'Weapons' / f'{name}_simulator.bin').read_bytes()
+            offset, labels = 0, set()
+            while offset < len(data):
+                labels.add(data[offset:offset + 16].rstrip(b'\0').decode())
+                offset += 20 + 48 * struct.unpack_from('<I', data, offset + 16)[0]
+            self.assertEqual(offset, len(data))
+            self.assertTrue({'Body', 'Magazine', 'Trigger', 'AddSight'} <= labels, name)
+
+    def test_credits(self):
+        # La licenza dei modelli chiede di nominare gli autori, nel gioco e nel deposito.
+        screen = (ROOT.parent / 'App' / 'UI' / 'CreditsScreen.swift').read_text(encoding='utf-8')
+        notes = (ROOT / 'LICENZE.md').read_text(encoding='utf-8')
+        for name in WEAPONS:
+            self.assertIn(f'(.{name}, ', screen)
+            self.assertIn(f'| {name} | [', notes)
+
     def test_hands(self):
         places = json.loads((ROOT / 'Weapons' / 'hands.json').read_text())
         self.assertEqual(set(places), set(WEAPONS))
         for name, spots in places.items():
-            self.assertEqual('support' in spots, name in ('smg9', 'pdw57', 'ar556', 'ak762'))
+            self.assertEqual('support' in spots, name in ('smg9', 'pdw57', 'ar556', 'ak762', 'lxc'))
             self.assertTrue({'right', 'magazine'} <= set(spots))
             self.assertTrue(all(len(matrix) == 16 for matrix in spots.values()))
         for name in ('hand', 'hand_simulator'):

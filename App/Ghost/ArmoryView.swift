@@ -168,7 +168,11 @@ struct ArmoryView: View {
         ScrollView {
             VStack(spacing: 6) {
                 ForEach(kinds, id: \.self) { item in
-                    Button { chosen = item } label: { cell(item) }
+                    Button {
+                        chosen = item
+                        // Mentre la si guarda il modello si prepara, e all'acquisto e' gia' in mano.
+                        WeaponRig.preload(item)
+                    } label: { cell(item) }
                         .buttonStyle(SteadyButtonStyle()).accessibilityIdentifier("armory.\(item.rawValue)")
                         .accessibilityLabel(item.label)
                 }

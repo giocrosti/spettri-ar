@@ -87,10 +87,14 @@ final class WeaponRig {
         assetTask = Task { @MainActor [weak self, weak candidate] in
             guard let candidate else { return }
             let asset = await WeaponModel.load(kind: candidate.kind)
-            guard !Task.isCancelled, let self, self.model === candidate, let asset else { return }
-            if candidate.install(asset: asset) { self.applyPose() }
+            guard !Task.isCancelled, let self, self.model === candidate else { return }
+            guard let asset else { candidate.showFallback(); return }
+            if candidate.install(asset: asset) { self.applyPose() } else { candidate.showFallback() }
         }
     }
+
+    /// Da chiamare con l'arma scelta in vetrina, prima della conferma.
+    static func preload(_ kind: WeaponKind) { Task { @MainActor in await WeaponModel.preload(kind) } }
 
     func setVisible(_ visible: Bool) {
         self.visible = visible
@@ -254,7 +258,7 @@ final class WeaponRig {
             let closer: SIMD3<Float> = long ? [1.1, 1.15, 0.8] : [1, 1, 0.62]
             hip *= closer
         }
-        let ads = SIMD3<Float>(0, -model.sightHeight, long ? -0.43 : -0.36)
+        let ads = SIMD3<Float>(0, -model.sightHeight, long ? -0.43 : -0.46)
         // Ricaricando l'arma sale e si gira, o il caricatore resterebbe sotto lo schermo.
         let lift: SIMD3<Float> = bullpup ? [-0.055, 0.085, -0.17] : long ? [-0.03, 0.105, -0.09] : [-0.03, 0.115, -0.10]
         let aimStability = 1 - aimingAmount * 0.80
@@ -301,21 +305,21 @@ private struct WeaponProfile {
         let graphite = UIColor(red: 0.11, green: 0.14, blue: 0.16, alpha: 1)
         switch kind {
         case .p9:
-            self = Self(muzzle: [0,0.020,-0.129], magazine: [0,-0.108,0.042], trigger: [0,-0.023,-0.009], ejection: [0.0175,0.028,-0.008], width: 0.033, actionTravel: 0.030, sightHeight: 0.053, longGun: false, tint: white, finish: graphite)
+            self = Self(muzzle: [0,0.004,-0.158], magazine: [0,-0.115,0.028], trigger: [0,-0.035,-0.030], ejection: [0.012,0.012,-0.050], width: 0.033, actionTravel: 0.030, sightHeight: 0.016, longGun: false, tint: white, finish: graphite)
         case .m45:
-            self = Self(muzzle: [0,0.020,-0.158], magazine: [0,-0.120,0.042], trigger: [0,-0.023,-0.009], ejection: [0.0175,0.028,-0.008], width: 0.035, actionTravel: 0.036, sightHeight: 0.053, longGun: false, tint: white, finish: UIColor(white: 0.49, alpha: 1))
+            self = Self(muzzle: [0,-0.012,-0.153], magazine: [0,-0.115,0.030], trigger: [0,-0.038,-0.026], ejection: [0.012,0.004,-0.040], width: 0.035, actionTravel: 0.036, sightHeight: 0.008, longGun: false, tint: white, finish: UIColor(white: 0.49, alpha: 1))
         case .smg9:
-            self = Self(muzzle: [0,0.018,-0.239], magazine: [0,-0.027,-0.042], trigger: [0,-0.031,0.025], ejection: [0.0255,0.023,-0.025], width: 0.051, actionTravel: 0.039, sightHeight: 0.065, longGun: true, tint: white, finish: graphite)
+            self = Self(muzzle: [0,0.005,-0.300], magazine: [0,-0.030,-0.062], trigger: [0,-0.035,0.020], ejection: [0.022,0.030,-0.030], width: 0.051, actionTravel: 0.039, sightHeight: 0.087, longGun: true, tint: white, finish: graphite)
         case .pdw57:
-            self = Self(muzzle: [0,0.012,-0.260], magazine: [0,0.048,-0.012], trigger: [0,-0.027,-0.094], ejection: [0.031,0.006,0.020], width: 0.064, actionTravel: 0.028, sightHeight: 0.083, longGun: true, tint: white, finish: graphite)
+            self = Self(muzzle: [0,-0.017,-0.293], magazine: [0,0.016,-0.062], trigger: [0,-0.030,-0.140], ejection: [0,-0.050,0.040], width: 0.064, actionTravel: 0.028, sightHeight: 0.092, longGun: true, tint: white, finish: graphite)
         case .ar556:
-            self = Self(muzzle: [0,0.018,-0.367], magazine: [0,-0.027,-0.063], trigger: [0,-0.031,0.025], ejection: [0.0275,0.023,-0.025], width: 0.055, actionTravel: 0.045, sightHeight: 0.065, longGun: true, tint: white, finish: graphite)
+            self = Self(muzzle: [0,0.034,-0.420], magazine: [0,-0.030,-0.045], trigger: [0,-0.027,0.033], ejection: [0.022,0.040,-0.050], width: 0.055, actionTravel: 0.045, sightHeight: 0.097, longGun: true, tint: white, finish: graphite)
         case .ak762:
-            self = Self(muzzle: [0,0.018,-0.367], magazine: [0,-0.027,-0.063], trigger: [0,-0.031,0.025], ejection: [0.0275,0.023,-0.025], width: 0.055, actionTravel: 0.050, sightHeight: 0.061, longGun: true, tint: white, finish: UIColor(red: 0.28, green: 0.15, blue: 0.075, alpha: 1))
+            self = Self(muzzle: [0,0.009,-0.528], magazine: [0,-0.030,-0.060], trigger: [0,-0.024,0.025], ejection: [0.022,0.028,-0.060], width: 0.055, actionTravel: 0.050, sightHeight: 0.055, longGun: true, tint: white, finish: UIColor(red: 0.28, green: 0.15, blue: 0.075, alpha: 1))
         case .lx1:
-            self = Self(muzzle: [0,0.009,-0.195], magazine: [0,-0.091,0.031], trigger: [0,-0.027,-0.020], ejection: [0.025,0.012,-0.013], width: 0.059, actionTravel: 0.012, sightHeight: 0.063, longGun: false, tint: .cyan, finish: UIColor(white: 0.33, alpha: 1))
+            self = Self(muzzle: [0,0,-0.152], magazine: [0,-0.115,0.040], trigger: [0,-0.029,-0.017], ejection: [0.020,0.012,-0.013], width: 0.059, actionTravel: 0.012, sightHeight: 0.023, longGun: false, tint: .cyan, finish: UIColor(white: 0.33, alpha: 1))
         case .lxc:
-            self = Self(muzzle: [0,0.009,-0.156], magazine: [0,-0.091,0.031], trigger: [0,-0.027,-0.020], ejection: [0.025,0.012,-0.013], width: 0.052, actionTravel: 0.018, sightHeight: 0.063, longGun: false, tint: .systemOrange, finish: UIColor(white: 0.41, alpha: 1))
+            self = Self(muzzle: [0,-0.016,-0.487], magazine: [0,-0.060,-0.080], trigger: [0,-0.027,0.048], ejection: [0.030,0,-0.030], width: 0.052, actionTravel: 0.018, sightHeight: 0.076, longGun: true, tint: .systemOrange, finish: UIColor(white: 0.41, alpha: 1))
         }
     }
 
@@ -339,6 +343,7 @@ private struct WeaponProfile {
 private final class WeaponModel {
     private static let logger = Logger(subsystem: "it.vectorar.game", category: "WeaponAssets")
     private static var assets: [WeaponKind: Entity] = [:]
+    private static var recent: [WeaponKind] = []
     let kind: WeaponKind
     let upgrades: Set<WeaponUpgrade>
     let profile: WeaponProfile
@@ -364,6 +369,7 @@ private final class WeaponModel {
         profile = WeaponProfile(kind)
         muzzleOffset = profile.muzzle
         ejectionOffset = profile.ejection
+        sightHeight = profile.sightHeight
         muzzleTemplate = ParticleVisuals.sparks(color: profile.tint, size: 0.009, speed: 0.95, lifetime: 0.13)
         var smoke = ParticleEmitterComponent()
         smoke.emitterShape = .sphere
@@ -382,11 +388,22 @@ private final class WeaponModel {
         smokeTemplate = smoke
         root.name = kind.rawValue + "Weapon"
         root.addChild(fallback)
+        // Si vede solo se il modello vero non si carica: un lampo di scatole sarebbe peggio di niente.
+        fallback.isEnabled = false
         makeFallback()
         makeFlash()
     }
 
+    func showFallback() { fallback.isEnabled = true }
+
+    /// Prepara un'arma prima che serva: all'acquisto deve comparire subito.
+    static func preload(_ kind: WeaponKind) async { _ = await load(kind: kind) }
+
     static func load(kind: WeaponKind) async -> Entity? {
+        recent.removeAll { $0 == kind }
+        recent.append(kind)
+        // Ogni arma porta decine di megabyte di texture: restano pronte solo le ultime usate.
+        while recent.count > 3 { assets[recent.removeFirst()] = nil }
         if let template = assets[kind] { return template.clone(recursive: true) }
         let name = kind.configuration.model
         guard let url = Bundle.main.url(forResource: name, withExtension: "usdz", subdirectory: "Weapons")
@@ -397,7 +414,7 @@ private final class WeaponModel {
         do {
             let template = try await Entity(contentsOf: url)
             guard !Task.isCancelled else { return nil }
-            assets[kind] = template
+            if recent.contains(kind) { assets[kind] = template }
             return template.clone(recursive: true)
         } catch {
             if !Task.isCancelled { logger.error("Could not load weapon \(name, privacy: .public): \(error.localizedDescription, privacy: .public)") }
@@ -415,6 +432,10 @@ private final class WeaponModel {
         }
         root.addChild(asset)
         fallback.removeFromParent()
+        #if targetEnvironment(simulator)
+        asset.name = "weaponAsset"
+        SimulatorProjection.weapon = WeaponSilhouette(kind: kind, asset: asset)
+        #endif
         // I pezzi sono tutti nel modello: restano solo quelli comprati.
         for (upgrade, name) in [(WeaponUpgrade.sight, "AddSight"), (.stock, "AddStock"),
                                 (.extendedMagazine, "AddExtended"), (.quickMagazine, "AddQuick")] {
@@ -422,7 +443,15 @@ private final class WeaponModel {
             guard upgrades.contains(upgrade) else { part.removeFromParent(); continue }
             if upgrade == .extendedMagazine || upgrade == .quickMagazine {
                 part.setParent(magazine, preservingWorldTransform: true)
+            } else if upgrade == .sight && !profile.longGun {
+                // Sulle pistole il punto rosso e' avvitato al carrello, e arretra con lui.
+                part.setParent(action, preservingWorldTransform: true)
             }
+        }
+        // Le tacche aggiunte starebbero proprio davanti al punto rosso.
+        if upgrades.contains(.sight) { asset.findEntity(named: "Irons")?.removeFromParent() }
+        if let mark = asset.findEntity(named: upgrades.contains(.sight) ? "RedDot" : "Sight") {
+            sightHeight = mark.position(relativeTo: root).y
         }
         self.magazine = magazine
         self.trigger = trigger
@@ -446,17 +475,8 @@ private final class WeaponModel {
         if let offset { magazine.position = magazineRest.translation + offset }
     }
 
-    /// Altezza dell'occhio mirando: col punto rosso si guarda nella finestra, sopra le tacche.
-    var sightHeight: Float {
-        guard upgrades.contains(.sight) else { return profile.sightHeight }
-        return switch kind {
-        case .p9, .m45: 0.064
-        case .smg9, .ar556: 0.076
-        case .ak762: 0.068
-        case .pdw57: 0.094
-        case .lx1, .lxc: 0.074
-        }
-    }
+    /// Altezza dell'occhio mirando: tacche o punto rosso, dove li segna il modello.
+    private(set) var sightHeight: Float
 
     func poseAction(amount: Float, triggerAmount: Float) {
         action.position = actionRest.translation + SIMD3(0, 0, profile.actionTravel * amount)
@@ -570,3 +590,52 @@ private final class WeaponModel {
         smokeEmitter.components.remove(ParticleEmitterComponent.self)
     }
 }
+
+#if targetEnvironment(simulator)
+/// Triangoli alleggeriti dell'arma, per le schermate di controllo: li' RealityKit non disegna.
+@MainActor
+final class WeaponSilhouette {
+    private var parts: [(entity: Entity, points: [SIMD3<Float>], colors: [SIMD3<Float>])] = []
+
+    init?(kind: WeaponKind, asset: Entity) {
+        let name = kind.rawValue + "_simulator"
+        guard let url = Bundle.main.url(forResource: name, withExtension: "bin", subdirectory: "Weapons")
+                ?? Bundle.main.url(forResource: name, withExtension: "bin"), let data = try? Data(contentsOf: url) else { return nil }
+        data.withUnsafeBytes { raw in
+            var offset = 0
+            while offset + 20 <= raw.count {
+                let label = String(decoding: raw[offset..<(offset + 16)].prefix { $0 != 0 }, as: UTF8.self)
+                let count = Int(UInt32(littleEndian: raw.loadUnaligned(fromByteOffset: offset + 16, as: UInt32.self)))
+                offset += 20
+                guard offset + count * 48 <= raw.count else { return }
+                func vector(_ at: Int) -> SIMD3<Float> {
+                    [raw.loadUnaligned(fromByteOffset: at, as: Float.self), raw.loadUnaligned(fromByteOffset: at + 4, as: Float.self),
+                     raw.loadUnaligned(fromByteOffset: at + 8, as: Float.self)]
+                }
+                var points: [SIMD3<Float>] = [], colors: [SIMD3<Float>] = []
+                for face in 0..<count {
+                    for corner in 0..<4 {
+                        let value = vector(offset + face * 48 + corner * 12)
+                        if corner < 3 { points.append(value) } else { colors.append(value) }
+                    }
+                }
+                offset += count * 48
+                if let entity = asset.findEntity(named: label) { parts.append((entity, points, colors)) }
+            }
+        }
+    }
+
+    var projectedFaces: [(points: [SIMD3<Float>], color: SIMD3<Float>)] {
+        var faces: [(points: [SIMD3<Float>], color: SIMD3<Float>)] = []
+        for part in parts where part.entity.scene != nil && part.entity.isEnabledInHierarchy {
+            let pose = part.entity.transformMatrix(relativeTo: nil)
+            let world = part.points.map { point -> SIMD3<Float> in
+                let p = pose * SIMD4<Float>(point, 1)
+                return [p.x, p.y, p.z]
+            }
+            for index in part.colors.indices { faces.append((Array(world[(index * 3)..<(index * 3 + 3)]), part.colors[index])) }
+        }
+        return faces
+    }
+}
+#endif

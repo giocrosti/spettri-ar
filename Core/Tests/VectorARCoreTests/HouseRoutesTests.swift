@@ -10,7 +10,7 @@ final class HouseRoutesTests: XCTestCase {
 
     /// Porta sulla parete di fondo della seconda stanza, rivolta verso l'interno.
     private func farGate() throws -> GhostGate {
-        try XCTUnwrap(GhostGate(kind: .door, first: [7.95, 1.2, 2.6], second: [7.95, 1.2, 3.4], viewer: [6, 1.5, 3], floor: 0))
+        try XCTUnwrap(GhostGate(kind: .door, first: [7.95, 1.2, 0.4], second: [7.95, 1.2, 1.2], viewer: [6, 1.5, 1], floor: 0))
     }
 
     private func routes() -> HouseRoutes {

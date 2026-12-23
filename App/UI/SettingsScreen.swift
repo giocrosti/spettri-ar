@@ -31,6 +31,9 @@ struct SettingsScreen: View {
                     ForEach(GraphicsProfile.allCases) { profile in Text(profile.label).tag(profile) }
                 }
             }
+            Section {
+                NavigationLink("Crediti") { CreditsScreen() }.accessibilityIdentifier("settings.credits")
+            }
         }.navigationTitle("Impostazioni")
     }
 }

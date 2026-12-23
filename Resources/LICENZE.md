@@ -2,7 +2,7 @@
 
 Le geometrie dei droni, dei blaster, dei portali e degli effetti sono originali del progetto e vengono costruite proceduralmente in RealityKit. I materiali sono definiti nel codice Swift. Le riflessioni AR sono prodotte sul dispositivo.
 
-Le mani guantate (`Scripts/generate_hands.py`), i pezzi montabili sulle armi (`Scripts/generate_weapons.py`) e le immagini di zaino e negozio (`Scripts/render_weapon_art.py`) sono generate da codice originale del progetto, senza modelli o immagini di terzi.
+Le mani guantate (`Scripts/generate_hands.py`) e i pezzi montabili sulle armi (`Scripts/build_weapons.py`) sono generati da codice originale del progetto. Le armi derivano da modelli di terzi, elencati in fondo.
 
 Le forme d’onda di gioco vengono generate da SoundDesign.swift a partire da oscillatori, inviluppi e rumore deterministico originali. I simboli di sistema e gli effetti particellari RealityKit sono forniti dai framework Apple.
 
@@ -47,4 +47,17 @@ I segnali di conferma, impatto e rottura dello scudo sono sintesi originali di S
 
 ## Modelli delle otto armi
 
-Geometrie e materiali originali VECTOR AR, generati con Scripts/generate_weapons.py. Nessun modello o marchio di terzi. I file USDZ in Resources/Weapons sono in metri con parti animate separate.
+Modelli scaricati da Sketchfab, tutti con licenza [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Modifiche: orientamento e scala, divisione in parti mobili, rimozione di accessori, scritte e marchi, texture ridotte, aggiunta di tacche di mira, punto rosso, calci, caricatori e anelli. Le stesse modifiche valgono per le immagini in Resources/WeaponArt, comprese le cartucce, prese dal modello m45. Lo stesso elenco e' nel gioco, in Impostazioni, Crediti.
+
+| Arma | Titolo originale | Autore |
+| --- | --- | --- |
+| p9 | [Beretta M9](https://sketchfab.com/3d-models/beretta-m9-d1200d9aa28f466484f7d3fdd7724e76) | [emran.bayati](https://sketchfab.com/emran.bayati) |
+| m45 | [Colt Government Model 1911 "Pre-Series 70"](https://sketchfab.com/3d-models/colt-government-model-1911-pre-series-70-d678acd79a3e48c7a390922192a3cc2f) | [8sianDude](https://sketchfab.com/haoliu95) |
+| smg9 | [MP5 Submachine Gun](https://sketchfab.com/3d-models/mp5-submachine-gun-a73b61932a0e4eecb5db5c63c158aa24) | [Rotuma](https://sketchfab.com/Rotuma) |
+| pdw57 | [P90](https://sketchfab.com/3d-models/p90-82d8b9f1e02b48f9b012698dcfa3352b) | [Rotuma](https://sketchfab.com/Rotuma) |
+| ar556 | [AR-15 style rifle](https://sketchfab.com/3d-models/ar-15-style-rifle-50d33435445e439c95e3b36e9d4bd798) | [Mateusz Woliński](https://sketchfab.com/jeandiz) |
+| ak762 | [AKM - Free Lowpoly](https://sketchfab.com/3d-models/akm-free-lowpoly-409c8845a8034f92b860fdff752dc2dc) | [Vlasov Daniil](https://sketchfab.com/dan741vlasov) |
+| lx1 | [Pistol](https://sketchfab.com/3d-models/pistol-54c52df11e164b42992a7d418d99cd3f) | [SINNIK](https://sketchfab.com/sinnik) |
+| lxc | [Sci-fi rifle M13-Gaus](https://sketchfab.com/3d-models/sci-fi-rifle-m13-gaus-648847589fec4ecc9b91d7cdcc9c4d84) | [DigitalTales](https://sketchfab.com/irons) |
+
+I file si rigenerano con `Scripts/build_weapons.py`, `pack_weapons.py` e `draw_weapons.py`. I nomi reali compaiono solo come titoli delle opere citate.

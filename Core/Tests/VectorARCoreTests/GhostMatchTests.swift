@@ -305,7 +305,7 @@ final class GhostMatchTests: XCTestCase {
         for kind in WeaponKind.allCases {
             let idle = ReloadMotion(kind, progress: nil)
             XCTAssertEqual(idle.magazine, .zero)
-            XCTAssertEqual(idle.hand != nil, kind.primary)
+            XCTAssertEqual(idle.hand != nil, kind.twoHanded)
             XCTAssertEqual(ReloadMotion(kind, progress: 0).hand?.reach, idle.hand?.reach)
             XCTAssertEqual(simd_length(ReloadMotion(kind, progress: 1).magazine ?? [9, 9, 9]), 0, accuracy: 1e-5)
             var previous = ReloadMotion(kind, progress: 0)

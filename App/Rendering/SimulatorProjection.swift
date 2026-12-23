@@ -11,6 +11,7 @@ final class SimulatorProjection: UIView {
     weak var sceneView: ARView?
     static var ghosts: [GhostVisual] = []
     static var hands: [HandModel] = []
+    static var weapon: WeaponSilhouette?
     static var extraFaces: [(points: [SIMD3<Float>], light: Float)] = []
     private typealias Point = SIMD3<Float>
     private struct Face {
@@ -25,7 +26,7 @@ final class SimulatorProjection: UIView {
         let focal = bounds.height * 0.5 / tan(65 * CGFloat.pi / 360)
         var faces: [Face] = []
         func visit(_ entity: Entity) {
-            guard entity.isEnabled, entity.name != "ghostSurface" else { return }
+            guard entity.isEnabled, entity.name != "ghostSurface", entity.name != "weaponAsset" || Self.weapon == nil else { return }
             if let model = entity.components[ModelComponent.self] {
                 let box = model.mesh.bounds
                 let matrix = inverse * entity.transformMatrix(relativeTo: nil)
@@ -70,19 +71,23 @@ final class SimulatorProjection: UIView {
             for child in entity.children { visit(child) }
         }
         for anchor in sceneView.scene.anchors { visit(anchor) }
+        func add(_ corners: [Point], _ color: UIColor, _ nearer: Float) {
+            let local = corners.map { inverse * SIMD4<Float>($0, 1) }
+            guard local.allSatisfy({ $0.z < -0.035 }) else { return }
+            let path = CGMutablePath()
+            path.addLines(between: local.map {
+                CGPoint(x: bounds.midX - CGFloat($0.x / $0.z) * focal, y: bounds.midY + CGFloat($0.y / $0.z) * focal)
+            })
+            path.closeSubpath()
+            let depth = -local.reduce(Float.zero) { $0 + $1.z } / Float(local.count) - nearer
+            faces.append(Face(depth: depth, color: color, path: path))
+        }
         let ghostFaces = Self.ghosts.filter { $0.root.scene != nil && $0.root.isEnabled }.map(\.projectedFaces)
         for group in ghostFaces + Self.hands.map(\.projectedFaces) + [Self.extraFaces] {
-            for face in group {
-                let local = face.points.map { inverse * SIMD4<Float>($0, 1) }
-                guard local.allSatisfy({ $0.z < -0.035 }) else { continue }
-                let path = CGMutablePath()
-                path.addLines(between: local.map {
-                    CGPoint(x: bounds.midX - CGFloat($0.x / $0.z) * focal, y: bounds.midY + CGFloat($0.y / $0.z) * focal)
-                })
-                path.closeSubpath()
-                let depth = -local.reduce(Float.zero) { $0 + $1.z } / Float(local.count) - (face.light == 0 ? 0.03 : 0)
-                faces.append(Face(depth: depth, color: UIColor(white: CGFloat(face.light), alpha: 1), path: path))
-            }
+            for face in group { add(face.points, UIColor(white: CGFloat(face.light), alpha: 1), face.light == 0 ? 0.03 : 0) }
+        }
+        for face in Self.weapon?.projectedFaces ?? [] {
+            add(face.points, UIColor(red: CGFloat(face.color.x), green: CGFloat(face.color.y), blue: CGFloat(face.color.z), alpha: 1), 0)
         }
         for face in faces.sorted(by: { $0.depth > $1.depth }) {
             context.addPath(face.path)

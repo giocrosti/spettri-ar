@@ -32,8 +32,9 @@ public struct ReloadMotion: Sendable, Equatable {
         switch kind {
         case .p9: [0, -0.10, 0.02]
         case .m45: [0, -0.11, 0.02]
-        case .lx1, .lxc: [0, -0.09, 0.01]
-        case .smg9: [0, -0.125, 0.01]
+        case .lx1: [0, -0.115, 0.03]
+        case .lxc: [0, -0.085, 0]
+        case .smg9: [0, -0.125, -0.015]
         case .ar556: [0, -0.15, 0.01]
         case .ak762: [0, -0.15, -0.03]
         // Il caricatore sta sopra: si alza e si sfila di lato.
@@ -43,7 +44,7 @@ public struct ReloadMotion: Sendable, Equatable {
 
     /// `progress` assente quando non si ricarica.
     public init(_ kind: WeaponKind, progress: Float?) {
-        let long = kind.primary
+        let long = kind.twoHanded
         guard let progress else {
             magazine = .zero
             hand = long ? Hand(from: .cup, to: .cup, blend: 0, reach: 0, offset: .zero) : nil
