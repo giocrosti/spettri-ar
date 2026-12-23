@@ -304,7 +304,7 @@ final class GhostMatchTests: XCTestCase {
         XCTAssertEqual(arsenal.upgrade(.p9, with: .rounds, money: &money), .tooExpensive)
         money = 20_000
         // Un AK con tutti i pezzi costa quanto due volte e mezzo prima.
-        XCTAssertEqual(WeaponUpgrade.available(.ak762).reduce(3_300) { $0 + GhostShop.price($1, on: .ak762) }, 12_950, accuracy: 100)
+        XCTAssertEqual(WeaponUpgrade.available(.ak762).reduce(3_300) { $0 + GhostShop.price($1, on: .ak762) }, 12_700)
         XCTAssertEqual(arsenal.upgrade(.ar556, with: .rounds, money: &money), .full)
         XCTAssertEqual(money, 20_000)
         XCTAssertEqual(arsenal.upgrade(.p9, with: .extendedMagazine, money: &money), .bought)

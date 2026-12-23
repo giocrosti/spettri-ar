@@ -42,10 +42,21 @@ final class GhostArmouryTests: XCTestCase {
         let aim = simd_normalize(chest - player)
         let before = match.money
         let health = target.ghost.health
+        let kinds = match.horde.slots.map { $0?.kind }
         let hits = match.volley(origin: chest - aim * 2, rays: [(direction: SIMD3<Float>, cover: Float?)](repeating: (aim, nil), count: 8))
         XCTAssertGreaterThan(hits.count, 1)
         let paid = match.money - before
-        XCTAssertTrue([10, 70, 95, 210].contains(paid), "\(paid)")
+        // Dieci euro per fantasma toccato, non per pallino; il resto viene solo da chi e' caduto.
+        let falls = hits.filter(\.killed).map { hit -> Int in
+            let bonus = hit.head ? 40 : 0
+            return switch kinds[hit.slot] {
+            case .screamer: 85 + bonus
+            case .crimson: 200 + bonus
+            default: 60 + bonus
+            }
+        }
+        XCTAssertGreaterThan(hits.count, Set(hits.map(\.slot)).count)
+        XCTAssertEqual(paid, Set(hits.map(\.slot)).count * 10 + falls.reduce(0, +))
         XCTAssertLessThan(match.horde.slots[target.slot]?.health ?? 0, health)
 
         var gun = Firearm(.sg12)
