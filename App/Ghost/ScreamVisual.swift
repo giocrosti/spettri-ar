@@ -14,7 +14,7 @@ final class ScreamVisual {
 
     init(view: ARView) {
         let mesh = Self.makeRing()
-        let materials: [UnlitMaterial] = [0.85, 0.5, 0.25].map { opacity in
+        let materials: [UnlitMaterial] = [0.85, 0.5, 0.25].map { (opacity: Float) in
             var material = UnlitMaterial(color: UIColor(red: 0.80, green: 0.93, blue: 1, alpha: 1))
             material.blending = .transparent(opacity: .init(floatLiteral: opacity))
             material.faceCulling = .none
