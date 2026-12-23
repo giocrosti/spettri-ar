@@ -273,8 +273,8 @@ final class WeaponRig {
         var hip: SIMD3<Float> = bullpup ? [0.085, -0.080, -0.27] : long ? [0.084, -0.070, -0.33] : [0.070, -0.050, -0.33]
         // Chi ha le tacche alte si tiene piu' in basso, o dal fianco coprirebbe il centro dello schermo.
         if long { hip.y -= max(0, model.sightHeight - 0.065) }
-        // Appesa sotto le mani: alla quota degli altri fucili si vedrebbero solo le mani.
-        if model.kind == .vx6 { hip += [0.03, 0.075, -0.05] }
+        // Appesa sotto le mani: alla quota degli altri fucili si vedrebbero le mani e non le canne.
+        if model.kind == .vx6 { hip = [0.150, -0.030, -0.47] }
         // La stanza virtuale inquadra il doppio della fotocamera: l'arma va tenuta piu' vicina
         // per occupare lo stesso spazio.
         if room != nil {
@@ -290,10 +290,12 @@ final class WeaponRig {
         model.root.position = hip + (ads - hip) * aimingAmount + sway * aimStability
             + lift * reloadAmount
             + SIMD3<Float>(0, idle - switchingAmount * 0.23, kick * 0.026 + switchingAmount * 0.06)
-        let raise: Float = (1 - aimingAmount) * 0.026 + reloadAmount * (long && !bullpup ? 0.14 : 0.245)
+        // Le canne della minigun salgono verso il centro, sopra il corpo dell'arma.
+        let rest: Float = model.kind == .vx6 ? 0.14 : (1 - aimingAmount) * 0.026
+        let raise = rest + reloadAmount * (long && !bullpup ? 0.14 : 0.245)
         let pitch = simd_quatf(angle: swayRotation.x * aimStability + kick * 0.10 + raise - switchingAmount * 0.55,
                                axis: SIMD3(1, 0, 0))
-        let turn: Float = (1 - aimingAmount) * (long ? 0.087 : 0.122) + reloadAmount * (long ? 0.42 : 0)
+        let turn: Float = (1 - aimingAmount) * (model.kind == .vx6 ? 0.035 : long ? 0.087 : 0.122) + reloadAmount * (long ? 0.42 : 0)
         let yaw = simd_quatf(angle: swayRotation.y * aimStability + turn,
                              axis: SIMD3(0, 1, 0))
         let roll = simd_quatf(angle: swayRotation.z * aimStability - reloadAmount * 0.49,

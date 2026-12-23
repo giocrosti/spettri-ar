@@ -221,11 +221,11 @@ def preview(name, folder):
     base = Matrix(((1, 0, 0, 0), (0, 0, -1, 0), (0, 1, 0, 0), (0, 0, 0, 1)))
     def eye(index, pose): shoot(folder / f"{name}_{index}.png", (900, 415), base @ pose.inverted(), fov=math.radians(66))
     hip = (0.085, -0.080, -0.27) if name == "pdw57" else (0.084, -0.070, -0.30) if long else (0.070, -0.050, -0.33)
-    if name == "vx6": hip = (0.114, -0.030, -0.35)
-    turn = Matrix.Rotation(0.087 if long else 0.122, 4, "Y") @ Matrix.Rotation(0.026, 4, "X")
+    if name == "vx6": hip = (0.150, -0.030, -0.47)
+    turn = Matrix.Rotation(0.035 if name == "vx6" else 0.087 if long else 0.122, 4, "Y") @ Matrix.Rotation(0.14 if name == "vx6" else 0.026, 4, "X")
     far = -0.43 if long else -0.36
     eye(3, Matrix.Translation(hip) @ turn)
-    eye(4, Matrix.Translation((0, -marks["Sight"][1], far)))
+    eye(4, Matrix.Translation((0.100, -0.020, -0.45)) @ turn if name == "vx6" else Matrix.Translation((0, -marks["Sight"][1], far)))
     show_only(groups, list(groups))
     for item in held: item.hide_render = True
     hand(1, True, hands.place(True, *spots["magazine"]))
