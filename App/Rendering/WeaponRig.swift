@@ -80,6 +80,7 @@ final class WeaponRig {
         motion = ReloadMotion(model.kind, progress: nil)
         #if targetEnvironment(simulator)
         SimulatorProjection.hands = [rightHand, leftHand].compactMap { $0 }
+        SimulatorProjection.weapon = nil
         #endif
     }
 
@@ -251,7 +252,9 @@ final class WeaponRig {
         let reducedMotion = UIAccessibility.isReduceMotionEnabled
         let long = model.profile.longGun
         let bullpup = model.kind == .pdw57
-        var hip: SIMD3<Float> = bullpup ? [0.085, -0.080, -0.27] : long ? [0.084, -0.070, -0.30] : [0.070, -0.050, -0.33]
+        var hip: SIMD3<Float> = bullpup ? [0.085, -0.080, -0.27] : long ? [0.084, -0.070, -0.33] : [0.070, -0.050, -0.33]
+        // Chi ha le tacche alte si tiene piu' in basso, o dal fianco coprirebbe il centro dello schermo.
+        if long { hip.y -= max(0, model.sightHeight - 0.065) }
         // La stanza virtuale inquadra il doppio della fotocamera: l'arma va tenuta piu' vicina
         // per occupare lo stesso spazio.
         if room != nil {

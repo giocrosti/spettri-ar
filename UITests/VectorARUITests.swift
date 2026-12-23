@@ -162,6 +162,8 @@ final class VectorARUITests: XCTestCase {
         app.buttons["ghost.reload"].tap()
         for step in 1...5 { capture("Ricarica \(step)") }
         app.buttons["ghost.switch"].tap()
+        // L'arma sale in mano in mezzo secondo: prima si fotograferebbe il passaggio.
+        Thread.sleep(forTimeInterval: 0.9)
         capture("Cambio arma")
     }
 
