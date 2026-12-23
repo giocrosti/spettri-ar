@@ -28,7 +28,7 @@ Scansione di una stanza o della casa intera, che si puo' salvare e riconoscere l
 - 0.8.0, commit `0774ff5`, lo stesso dell'IPA: superati in CI compilazione iPhone, 200 test Core (uno saltato) e test UI (run 51383059155 e 51383081718); schermate di cassa, zaino, ricarica e cambio arma guardate.
 - 0.8.0 provata dall'utente: casa riconosciuta, armi bene; 34 fps, scatti 73% (31% dopo uno sparo), calcolo 1,8 ms, nitidezza 80%, calore 2/3; perde all'ondata 13 a Difficile con 21.000 euro non spesi (prezzi rialzati nella 0.9.0).
 - 0.9.0, obiettivo 40 fps stabili: tolti granulosita', HDR, ombre di contatto e occlusione delle persone; meno aggiornamenti delle maglie e dell'interfaccia. Il riepilogo di fine partita misura anche il filo principale ("principale"): dice se il limite e' il processore o la scheda grafica. L'effetto si misura solo su iPhone.
-- 0.9.0: ESITO
+- 0.9.0, commit `66b3b03`, lo stesso dell'IPA: superati in CI compilazione iPhone, 210 test Core (uno saltato) e 6 test UI (run 51442704204). Guardate nel simulatore: cassa, scelta dell'arma da lasciare, mappina, rosso coi fantasmini, le sei armi nuove in mano, ottica. La raffica della minigun e' coperta solo dai test Core (la prova UI tocca il grilletto meno degli 0,7 s di avvio delle canne). Una run precedente (51410487825) ha perso l'app prima della partita, senza rapporto di errore e senza ripetersi: causa non accertata.
 - Da provare la 0.9.0 su iPhone: fluidita' e calore, rosso e fantasmini, mappina sulla casa vera, armi nuove (suoni mai ascoltati da una persona, ottica, minigun).
 - I Mac arm64 di GitHub sono spesso occupati: `runner=macos-15-intel` va bene per core e IPA, ma la prova UI li' supera i 40 minuti.
 
