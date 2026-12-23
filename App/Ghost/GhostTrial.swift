@@ -679,6 +679,15 @@ final class GhostTrial: ObservableObject {
     #if DEBUG && targetEnvironment(simulator)
     /// Resta sullo stesso fantasma finche' non cade: cambiare a meta' falserebbe il conto dei colpi.
     private func aimForTest(_ horde: GhostHorde, player: SIMD3<Float>) {
+        // Un urlatore passa davanti a tutti, e a stanza vuota si guarda la cassa: le schermate servono a vederli.
+        if let screamer = horde.slots.compactMap({ $0 }).first(where: { $0.alive && $0.kind == .screamer }) {
+            room?.aimForTest(at: screamer.pose.world([0, 0.95, 0]))
+            return
+        }
+        if horde.living == 0, let crate = crates.first {
+            room?.aimForTest(at: crate.position + [0, 0.2, 0])
+            return
+        }
         if let target = testTarget, horde.serials[target.slot] == target.serial,
            let ghost = horde.slots[target.slot], ghost.alive {
             room?.aimForTest(at: ghost.pose.world([0, 0.95, 0]))

@@ -139,8 +139,9 @@ struct GhostTrialScreen: View {
         case .ready:
             VStack(spacing: 10) { setup; startRow("Inizia", id: "ghost.start") }
         case .playing:
-            VStack(spacing: 10) {
-                HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 12) {
+                // Di lato: al centro coprirebbe chi si sta mirando.
+                VStack(alignment: .leading, spacing: 8) {
                     if state.nearCrate {
                         action("Apri la cassa", "shippingbox.fill", id: "ghost.shop") { trial.openShop() }
                     }

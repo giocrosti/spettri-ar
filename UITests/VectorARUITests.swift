@@ -84,6 +84,8 @@ final class VectorARUITests: XCTestCase {
         start.tap()
         let crate = app.buttons["ghost.shop"]
         XCTAssertTrue(crate.waitForExistence(timeout: 30))
+        sleep(1)
+        capture("Cassa nella stanza")
         crate.tap()
         let rifle = app.buttons["shop.ar556"]
         XCTAssertTrue(rifle.waitForExistence(timeout: 10))
@@ -106,7 +108,8 @@ final class VectorARUITests: XCTestCase {
         }
         XCTAssertTrue(screamed)
         for step in 1...5 { capture("Urlatore \(step)") }
-        XCTAssertGreaterThanOrEqual(Int(kills.value as? String ?? "") ?? 0, 3)
+        // Il primo urlatore e' il quinto a entrare e ne stanno in piedi quattro: basta un'uccisione.
+        XCTAssertGreaterThanOrEqual(Int(kills.value as? String ?? "") ?? 0, 1)
         app.buttons["ghost.switch"].tap()
         capture("Cambio arma")
     }
