@@ -12,6 +12,12 @@ struct CreditsScreen: View {
         (.ak762, "Vlasov Daniil", "akm-free-lowpoly-409c8845a8034f92b860fdff752dc2dc"),
         (.lx1, "SINNIK", "pistol-54c52df11e164b42992a7d418d99cd3f"),
         (.lxc, "DigitalTales", "sci-fi-rifle-m13-gaus-648847589fec4ecc9b91d7cdcc9c4d84"),
+        (.sg12, "8sianDude", "remington-870-police-magnum-12-gauge-shotgun-eea11de7e9d24b6683962b8388c319eb"),
+        (.sr8, "Matija Švaco", "sci-fi-sniper-rifle-2d1bef3aa9ae47c5aee26cc3f032ab31"),
+        (.mg5, "DJMaesen", "lmg-8c24d7374ea64bdab1c30f49c69d5ed8"),
+        (.gl40, "Leo_Newman", "game-ready-pbr-grenade-launcher-gl-06-c06031637904402c85179bfce8b73e28"),
+        (.tz9, "giuseppe302", "tesla-rifle-71670e1c37ee471f815e21c457051bc8"),
+        (.vx6, "Alexander_Borisevich", "m134-handheld-minigun-8f008c3e18934707a834cde8c72364f5"),
     ]
 
     var body: some View {

@@ -67,6 +67,11 @@ def rest(*at):
     return (0.50, 0.84, 0.10), (-0.42, 0.22, -0.88), at, CUPPED
 
 
+def flank(*at):
+    """Di lato, dove il caricatore non sta sotto."""
+    return (0.88, -0.47, 0), (0, 0.1, 1), at, FIST
+
+
 def pull(*at):
     return (1, 0, 0), (0, 0.90, 0.42), at, FIST
 
@@ -82,6 +87,14 @@ PLACES = {
     # Il caricatore sta sopra: la mano lo prende di lato, con le dita oltre il bordo.
     "pdw57": {"right": grip(0, -0.070, -0.060), "support": rest(0, -0.034, -0.178),
               "magazine": ((0.88, -0.47, 0), (0, 0.1, 1), (0, 0.050, -0.055), FIST)},
+    "sg12": {"right": grip(0, -0.074, 0.070), "support": rest(0, -0.032, -0.300), "magazine": pull(0, -0.040, -0.110)},
+    "gl40": {"right": grip(0, -0.074, 0.042), "support": rest(0, -0.020, -0.165), "magazine": flank(-0.012, 0.048, -0.020)},
+    "tz9": {"right": grip(0, -0.086, 0.074), "support": rest(0, -0.128, -0.270), "magazine": flank(-0.030, -0.048, -0.130)},
+    "mg5": {"right": grip(0, -0.074, 0.034), "support": rest(0, -0.048, -0.250), "magazine": pull(-0.010, -0.130, -0.100)},
+    # La maniglia davanti si impugna da dietro, col braccio che torna in basso verso chi spara.
+    "vx6": {"right": grip(0, -0.074, 0.070), "support": ((0, -0.50, -0.85), (1, 0, 0), (-0.004, -0.018, -0.262), FIST),
+            "magazine": pull(-0.020, -0.300, -0.110)},
+    "sr8": {"right": grip(0, -0.074, 0.063), "support": rest(0, -0.098, -0.270), "magazine": flank(-0.016, -0.004, -0.086)},
 }
 
 

@@ -22,6 +22,10 @@ public enum WeaponKind: String, CaseIterable, Codable, CodingKey, Sendable {
     public var primary: Bool { configuration.category != .pistol && configuration.category != .laser }
     /// Il laser a carica resta un'arma secondaria, ma e' lungo come un fucile e si regge in due.
     public var twoHanded: Bool { primary || self == .lxc }
+    /// Si carica un colpo per volta: non c'e' un caricatore da buttare a terra.
+    public var loadsShells: Bool { self == .sg12 || self == .gl40 }
+    /// Mirando si guarda dentro l'ottica, non sopra l'arma.
+    public var scoped: Bool { self == .sr8 }
 }
 
 public enum WeaponCategory: String, Sendable { case pistol, smg, rifle, laser, shotgun, launcher, tesla }

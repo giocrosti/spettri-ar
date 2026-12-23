@@ -48,6 +48,44 @@ def lxc(c):
     return {39: "Trigger", 19: "Bolt", 21: "Magazine", 22: "Magazine", 23: "Magazine"}.get(c.rank, "Body")
 
 
+def sg12(c):
+    # Una cartuccia, spostata nel serbatoio, fa da caricatore: e' quella che la mano infila.
+    if c.name == "Object_2": return "Magazine"
+    if c.high[0] < 3 and -137 < c.low[1] < -130 and c.high[1] < -115 and c.low[0] > -3: return "Trigger"
+    return "Slide" if c.low[1] > 137 and c.high[1] < 343 else "Body"
+
+
+def gl40(c):
+    if c.name.startswith(("Obj_6_", "Obj_7_", "Obj_8_", "Obj_9_")): return None   # impugnatura verticale: la mano sta sotto la canna
+    if c.name.startswith("Obj_3_"): return "Trigger"
+    return "Bolt" if c.name.startswith("Obj_20_") else "Body"
+
+
+def tz9(c):
+    if c.rank == 7: return "Trigger"
+    if c.rank in (12, 13, 16, 17): return "Magazine"
+    return "Bolt" if c.rank in (18, 19) else "Body"
+
+
+def mg5(c):
+    if c.name.startswith(("mag", "bullet")): return "Magazine"
+    if c.name.startswith("trigger"): return "Trigger"
+    if c.name.startswith("bolt_"): return "Bolt"
+    # La tacca posteriore cadrebbe davanti al punto rosso.
+    return "Irons" if c.name.startswith("cover") and c.low[2] > 117 else "Body"
+
+
+def vx6(c):
+    if c.name.startswith(("stvol", "kozhuh", "block")): return "Bolt"
+    return "Trigger" if c.name.startswith("kurok") else "Body"
+
+
+def sr8(c):
+    if c.name.startswith(("middleRound", "cilindMid", "middle3", "middle2", "middle_", "body4")): return "Magazine"
+    if c.name.startswith("trigger"): return "Trigger"
+    return "Bolt" if c.name.startswith("trigo") else "Body"
+
+
 def named(**table):
     def rule(c):
         for key, part in table.items():
@@ -71,6 +109,15 @@ SPEC = {
     "lx1": dict(file="pistol", forward="-y", scale=1, skip=[], rule=lx1, grip=(0, -62, 60), at=(0, -.068, .030)),
     "lxc": dict(file="sci-fi_rifle_m13-gaus", forward="-y", scale=.0050, skip=["Icosphere"], rule=lxc, grip=(0, -180, -40),
                 at=(0, -.074, .070)),
+    "sg12": dict(file="remington_870_police_magnum_12_gauge_shotgun", forward="+y", scale=.100, skip=["Object_3"], rule=sg12,
+                 move=("Object_2", (0, .014, .031)), grip=(0, -165, -35), at=(0, -.074, .070)),
+    # Questo modello e' in posa: la matrice lo raddrizza.
+    "gl40": dict(file="game_ready_pbr_grenade_launcher_gl-06", forward=((-.93521, .05516, -.34976), (-.12493, -.97567, .18016), (-.33143, .21219, .91931)),
+                 scale=.00026, skip=["Scope"], rule=gl40, grip=(-17, -12, -42), at=(0, -.074, .070)),
+    "tz9": dict(file="tesla_rifle", forward="-x", scale=.085, skip=[], rule=tz9, grip=(2, -278, 120), at=(0, -.074, .070)),
+    "mg5": dict(file="lmg", forward="-y", scale=1, skip=[], rule=mg5, grip=(0, -40, -18), at=(0, -.074, .070)),
+    "vx6": dict(file="m134_handheld_minigun", forward="-y", scale=.001, skip=[], rule=vx6, grip=(3, -326, 171), at=(0, -.074, .070)),
+    "sr8": dict(file="sci-fi_sniper_rifle", forward="-x", scale=.00105, skip=[], rule=sr8, grip=(108.5, -281, -55), at=(0, -.074, .070)),
 }
 
 
@@ -79,6 +126,7 @@ class Piece:
 
 
 def turned(forward):
+    if not isinstance(forward, str): return np.array(forward)
     return {"+y": np.eye(3), "-y": np.diag([-1., -1, 1]), "-x": np.array([[0, 1., 0], [-1, 0, 0], [0, 0, 1]])}[forward]
 
 
@@ -122,7 +170,9 @@ def load(name, models):
         for s in item.material_slots:
             if s.material not in materials: materials.append(s.material)
             table.append(materials.index(s.material))
-        P.append(points[tri] @ turn.T * spec["scale"])
+        placed = points[tri] @ turn.T * spec["scale"]
+        if "move" in spec and item.name.startswith(spec["move"][0]): placed = placed + np.array(spec["move"][1])
+        P.append(placed)
         n = corner[loops] @ turn.T
         N.append(n / np.maximum(np.linalg.norm(n, axis=2, keepdims=True), 1e-9))
         UV.append(uv[loops]); M.append(np.array(table)[slot]); O.append(np.full(len(tri), len(names)))
@@ -149,7 +199,7 @@ def load(name, models):
     P = P @ swap.T + np.array(spec["at"])
     N = N @ swap.T
     parts = {key: (P[part == key], N[part == key], UV[part == key], M[part == key])
-             for key in ("Body", "Magazine", "Trigger", "Slide", "Bolt") if (part == key).any()}
+             for key in ("Body", "Magazine", "Trigger", "Slide", "Bolt", "Irons") if (part == key).any()}
     # Gli originali hanno finito: restassero in scena coprirebbero tutto.
     for item in list(bpy.context.scene.objects):
         bpy.data.objects.remove(item, do_unlink=True)
@@ -167,7 +217,9 @@ PLAIN = {
     "AddGlass": ((0.35, 0.55, 0.62), 0.0, 0.05, 0.0, 0.16),
     "AddDot": ((1.0, 0.04, 0.02), 0.0, 0.4, 3.0, 1.0),
 }
-LONG = ("smg9", "pdw57", "ar556", "ak762", "lxc")
+LONG = ("smg9", "pdw57", "ar556", "ak762", "lxc", "sg12", "gl40", "tz9", "mg5", "vx6", "sr8")
+# Chi non ha il punto rosso o il calcio fra i pezzi in vendita.
+NO_SIGHT, NO_STOCK = ("gl40", "vx6", "sr8"), ("lxc", "gl40", "tz9", "vx6")
 # Posto del punto rosso e dei pezzi, in metri nel sistema dell'arma.
 FITTINGS = {
     "p9": dict(dot=0.000, weight=((0, -0.036, -0.100), (0.025, 0.018, 0.058)), longer=0.026),
@@ -178,6 +230,13 @@ FITTINGS = {
     "ak762": dict(dot=0.030, longer=0.034, down=(0, -0.92, -0.39)),
     "lx1": dict(dot=0.004, longer=0.024),
     "lxc": dict(dot=-0.010, posts=(-0.070, 0.036)),
+    # `eye` e' l'altezza dell'occhio mirando, dove non si ricava dalla forma.
+    "sg12": dict(dot=-0.110, eye=0.044),
+    "gl40": dict(eye=0.100),
+    "tz9": dict(dot=-0.100, eye=0.080),
+    "mg5": dict(dot=-0.040, longer=0.030, eye=0.082),
+    "vx6": dict(eye=0.100),
+    "sr8": dict(eye=0.112),
 }
 
 
@@ -276,13 +335,13 @@ def rounded(w, h, r, y=0.0, steps=5):
 
 
 def top_at(parts, z, reach=0.014, side=0.009):
-    best = -1.0
+    best = -9.0
     for key in ("Body", "Slide", "Bolt"):
         if key not in parts: continue
         q = parts[key][0].reshape(-1, 3)
         near = (abs(q[:, 2] - z) < reach) & (abs(q[:, 0]) < side)
         if near.any(): best = max(best, q[near][:, 1].max())
-    if best < 0:   # nessun vertice proprio li': si prende il piu' vicino
+    if best == -9:   # nessun vertice proprio li': si prende il piu' vicino
         return top_at(parts, z, reach * 1.6, side * 1.4)
     return best
 
@@ -316,7 +375,7 @@ def furnish(name, parts):
     everything = np.concatenate([d[0].reshape(-1, 3) for d in parts.values()])
 
     # Punto rosso: basetta avvitata, telaio con la finestra, vetro.
-    z = fit["dot"]; y = top_at(parts, z)
+    z = fit.get("dot", 0); y = top_at(parts, z)
     k = 1.12 if long else 0.92
     base = 0.010 if long else 0.007
     shop.box("AddSight", "AddMetal", (0.027 * k, base, 0.044 * k), (0, y + base / 2 - 0.001, z))
@@ -334,6 +393,8 @@ def furnish(name, parts):
     shop.cylinder("AddSight", "AddScrew", 0.0030, 0.0018, (w * 0.49, middle, z - 0.008), "x")
     eye = middle + 0.0014
     shop.cylinder("AddSight", "AddDot", 0.00062 if long else 0.00055, 0.0002, (0, eye, z - 0.0078), "z", 16, 0)
+
+    if name in NO_SIGHT: shop.found.clear()
 
     # Tacche di mira dove l'originale non le ha: in un nodo loro, che col punto rosso sparisce.
     sight = None
@@ -365,7 +426,7 @@ def furnish(name, parts):
         for i in range(4):
             shop.box("AddStock", "AddRubber", (size[0] * 1.045, size[1] * 0.40, 0.0022), c + [0, -size[1] * 0.10, (i - 1.5) * size[2] * 0.14], 0.0004)
         for side in (-1, 1): shop.cylinder("AddStock", "AddScrew", 0.0024, 0.0016, c + [side * size[0] / 2, size[1] * 0.22, size[2] * 0.40], "x")
-    elif long and name != "lxc":
+    elif long and name not in NO_STOCK:
         rear = body[:, 2].max()
         end = body[body[:, 2] > rear - 0.010]
         low, high = end.min(0), end.max(0)
@@ -377,9 +438,11 @@ def furnish(name, parts):
             shop.box("AddStock", "AddRubber", (w * 0.9, 0.003, 0.004), c + [0, (i - 2) * h * 0.17, 0.011], 0.001)
 
     # Caricatori: quello lungo e' il fondo vero ripetuto piu' in basso.
-    magazine = parts["Magazine"]
-    q = magazine[0].reshape(-1, 3)
-    if name == "pdw57":
+    if name in EXTRA: EXTRA[name](shop, parts)
+    magazine = parts.get("Magazine")
+    q = magazine[0].reshape(-1, 3) if magazine else None
+    if name in EXTRA: pass
+    elif name == "pdw57":
         shop.box("AddExtended", "AddPolymer", (0.050, 0.013, 0.118), (0, q[:, 1].max() + 0.0045, 0.022), 0.003)
         for i in range(6):
             shop.box("AddExtended", "AddRubber", (0.0512, 0.0075, 0.003), (0, q[:, 1].max() + 0.005, -0.022 + i * 0.017), 0.0006)
@@ -428,6 +491,10 @@ def furnish(name, parts):
 
     front = everything[everything[:, 2] < everything[:, 2].min() + 0.004]
     marks = {"Muzzle": [0, (front[:, 1].max() + front[:, 1].min()) / 2, front[:, 2].min()], "RedDot": [0, eye, z]}
+    if "eye" in fit: sight = fit["eye"]
+    if name in NO_SIGHT: marks["RedDot"] = [0, sight, 0]
+    if name == "tz9": marks["Muzzle"] = [0, -0.050, -0.300]
+    if name == "vx6": marks["Muzzle"][1] = -0.169
     if sight is None:
         sight = max(top_at(parts, everything[:, 2].min() + d, 0.02) for d in ((0.03, 0.06) if not long else (0.03, 0.06, 0.09)))
     marks["Sight"] = [0, sight, 0]
@@ -435,8 +502,76 @@ def furnish(name, parts):
     return marks
 
 
+def shell_rack(shop, parts):
+    """Fucile a pompa: serbatoio piu' lungo e cartucce di riserva sul fianco. Restano fermi sull'arma."""
+    front = parts["Body"][0].reshape(-1, 3)[:, 2].min()
+    shop.cylinder("AddExtended", "AddMetal", 0.0135, 0.075, (0, -0.008, front - 0.028), "z", 24, 0.0012)
+    shop.cylinder("AddExtended", "AddRubber", 0.0142, 0.012, (0, -0.008, front - 0.060), "z", 24, 0.0012)
+    shop.cylinder("AddExtended", "AddScrew", 0.0040, 0.0040, (0, -0.008, front - 0.067), "z", 6)
+    shop.box("AddQuick", "AddPolymer", (0.006, 0.030, 0.108), (-0.0195, 0.006, -0.095), 0.0015)
+    for i in range(4):
+        z = -0.137 + i * 0.028
+        shop.cylinder("AddQuick", "AddTan", 0.0098, 0.046, (-0.0300, 0.006, z), "y", 18, 0.0008)
+        shop.cylinder("AddQuick", "AddScrew", 0.0102, 0.012, (-0.0300, -0.021, z), "y", 18, 0.0008)
+
+
+def grenades(shop, parts):
+    """La granata in canna fa da caricatore; quelle di scorta stanno sul fianco."""
+    def round(node, center):
+        x, y, z = center
+        shop.cylinder(node, "AddMetal", 0.0195, 0.046, (x, y, z + 0.024), "z", 24, 0.0010)
+        shop.cylinder(node, "AddTan", 0.0188, 0.040, (x, y, z - 0.018), "z", 24, 0.0060)
+        shop.cylinder(node, "AddScrew", 0.0202, 0.006, (x, y, z + 0.044), "z", 24, 0.0008)
+    round("Magazine", (0, 0.048, -0.020))
+    shop.box("AddExtended", "AddPolymer", (0.008, 0.090, 0.046), (-0.0335, 0.028, -0.150), 0.0020)
+    for y in (0.006, 0.050): round("AddExtended", (-0.0570, y, -0.150))
+    shop.cylinder("AddQuick", "AddTan", 0.0206, 0.010, (0, 0.048, 0.012), "z", 24, 0.0010)
+    shop.loop("AddQuick", "AddTan", (-0.004, 0.034, 0.024), 0.014, 0.024, 0.0020)
+
+
+def canister(shop, parts):
+    q = parts["Magazine"][0].reshape(-1, 3)
+    c, size = (q.min(0) + q.max(0)) / 2, q.max(0) - q.min(0)
+    parts["AddExtended"] = (parts["Magazine"][0] + np.array([0, 0, -0.052]), *parts["Magazine"][1:])
+    for z in (-0.012, 0.014): shop.box("AddQuick", "AddTan", (size[0] + 0.004, size[1] + 0.004, 0.007), c + [0, 0, z], 0.0016)
+    shop.loop("AddQuick", "AddTan", c - [0, size[1] / 2, 0], 0.014, 0.024, 0.0020)
+
+
+def ammo_box(shop, parts):
+    """Il modello non ha una cassa di munizioni: sta appesa sotto le canne, col nastro che sale."""
+    top, z = -0.236, -0.110
+    shop.box("Magazine", "AddPolymer", (0.092, 0.084, 0.170), (0, top - 0.044, z), 0.0040)
+    shop.box("Magazine", "AddMetal", (0.097, 0.010, 0.175), (0, top - 0.004, z), 0.0015)
+    for side in (-1, 1):
+        for k in (-1, 1): shop.box("Magazine", "AddMetal", (0.004, 0.030, 0.012), (side * 0.0475, top - 0.018, z + k * 0.052), 0.0010)
+    for i in range(4): shop.box("Magazine", "AddRubber", (0.0935, 0.004, 0.150), (0, top - 0.034 - i * 0.012, z), 0.0010)
+    for i in range(9):
+        a = math.pi * 0.5 * i / 8
+        at = (-0.052 - 0.018 * math.sin(a * 2), top - 0.004 + i * 0.0125, z - 0.050)
+        shop.cylinder("Magazine", "AddTan", 0.0052, 0.050, at, "z", 12)
+        shop.cylinder("Magazine", "AddScrew", 0.0030, 0.066, at, "z", 10)
+    shop.box("AddExtended", "AddPolymer", (0.092, 0.050, 0.170), (0, top - 0.113, z), 0.0040)
+    for i in range(2): shop.box("AddExtended", "AddTan", (0.0945, 0.006, 0.171), (0, top - 0.100 - i * 0.022, z), 0.0012)
+    shop.box("AddQuick", "AddTan", (0.0945, 0.014, 0.171), (0, top - 0.078, z), 0.0016)
+    shop.loop("AddQuick", "AddTan", (-0.050, top - 0.060, z), 0.030, 0.026, 0.0026)
+
+
+def precision_box(shop, parts):
+    shop.box("AddExtended", "AddPolymer", (0.024, 0.056, 0.078), (0, -0.088, -0.112), 0.0025)
+    shop.box("AddExtended", "AddMetal", (0.027, 0.008, 0.082), (0, -0.114, -0.112), 0.0020)
+    for i in range(4): shop.box("AddExtended", "AddRubber", (0.0252, 0.034, 0.003), (0, -0.088, -0.138 + i * 0.017), 0.0008)
+    q = parts["Magazine"][0].reshape(-1, 3)
+    c, size = (q.min(0) + q.max(0)) / 2, q.max(0) - q.min(0)
+    shop.box("AddQuick", "AddTan", (size[0] + 0.004, 0.012, size[2] * 0.86), c, 0.0012)
+    shop.box("AddQuick", "AddTan", (0.010, 0.022, 0.026), c - [size[0] / 2 + 0.006, 0, 0], 0.0024)
+
+
+EXTRA = {"sg12": shell_rack, "gl40": grenades, "tz9": canister, "vx6": ammo_box, "sr8": precision_box}
+
 EJECT = {"p9": [0.012, 0.012, -0.05], "m45": [0.012, 0.004, -0.04], "smg9": [0.022, 0.030, -0.03], "pdw57": [0, -0.05, 0.04],
-         "ar556": [0.022, 0.040, -0.05], "ak762": [0.022, 0.028, -0.06], "lx1": [0.02, 0.012, -0.013], "lxc": [0.03, 0, -0.03]}
+         "ar556": [0.022, 0.040, -0.05], "ak762": [0.022, 0.028, -0.06], "lx1": [0.02, 0.012, -0.013], "lxc": [0.03, 0, -0.03],
+         "sg12": [0.020, 0.024, -0.060], "gl40": [0.03, 0.05, 0], "tz9": [0.04, 0, -0.10], "mg5": [0.034, 0.012, -0.060],
+         "vx6": [0.060, -0.200, -0.060], "sr8": [0.026, 0.030, -0.080]}
 
 
 def main():

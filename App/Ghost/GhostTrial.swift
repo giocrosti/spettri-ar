@@ -43,6 +43,8 @@ struct GhostTrialState: Equatable {
     var nearCrate = false
     var panel: Panel?
     var aiming = false
+    /// L'occhio e' dentro l'ottica del fucile di precisione.
+    var scoped = false
     /// Misure di fluidita' dell'ultima partita.
     var report = ""
     var onTarget = false
@@ -694,6 +696,7 @@ final class GhostTrial: ObservableObject {
         trigger = false
         tapped = false
         draft.aiming = false
+        draft.scoped = false
         draft.bearing = nil
         draft.onTarget = false
         draft.panel = nil
@@ -1043,7 +1046,10 @@ final class GhostTrial: ObservableObject {
 
         let gun = match.arsenal.current
         rig.update(deltaTime: elapsed, aiming: draft.aiming && !gun.reloading, reloadProgress: gun.reloadProgress,
-                   reloading: gun.reloading, switching: match.arsenal.switching)
+                   reloading: gun.reloading, switching: match.arsenal.switching, spin: gun.spin)
+        // Con l'occhio nell'ottica l'arma non si vede: coprirebbe il centro.
+        draft.scoped = draft.aiming && gun.kind.scoped && !gun.reloading && match.arsenal.switching == 0
+        rig.setScoped(draft.scoped)
         if let voice = present.randomElement(), now >= nextMoan {
             nextMoan = now + Double.random(in: 4.5...7.5)
             audio.play(.ghostMoan, at: voice.pose.position + [0, 1.5, 0])
@@ -1162,6 +1168,7 @@ final class GhostTrial: ObservableObject {
     private func finish() {
         draft.stage = .lost
         draft.aiming = false
+        draft.scoped = false
         trigger = false
         draft.report = meter.summary + (virtual ? "" : " · nitidezza \(sharpness.label)")
             + " · calore \(ProcessInfo.processInfo.thermalState.rawValue)/3"

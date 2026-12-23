@@ -38,12 +38,13 @@ public struct ReloadMotion: Sendable, Equatable {
         case .ar556: [0, -0.15, 0.01]
         case .ak762: [0, -0.15, -0.03]
         // Il tubo del fucile a pompa: si spinge una cartuccia per volta, qui raccontata con un gesto solo.
-        case .sg12: [0, -0.10, 0.02]
-        case .sr8: [0, -0.12, 0]
-        case .mg5: [-0.04, -0.14, 0]
-        case .gl40: [0, -0.12, 0]
-        case .tz9: [0, -0.11, 0]
-        case .vx6: [-0.05, -0.14, 0]
+        case .sg12: [0, -0.085, 0]
+        // Granata, cella e blocco del fucile di precisione escono di fianco.
+        case .gl40: [-0.10, -0.01, 0]
+        case .tz9: [-0.12, 0, 0]
+        case .sr8: [-0.08, -0.01, 0]
+        case .mg5: [-0.04, -0.13, 0]
+        case .vx6: [-0.05, -0.12, 0]
         // Il caricatore sta sopra: si alza e si sfila di lato.
         case .pdw57: [-0.05, 0.07, 0]
         }

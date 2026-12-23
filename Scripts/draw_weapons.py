@@ -17,7 +17,7 @@ ROOT = Path(__file__).resolve().parents[1]
 WEAPONS = ROOT / "Resources" / "Weapons"
 ART = ROOT / "Resources" / "WeaponArt"
 ADDED = {"AddSight": "sight", "AddStock": "stock", "AddExtended": "extendedMagazine", "AddQuick": "quickMagazine"}
-LONG = ("smg9", "pdw57", "ar556", "ak762", "lxc")
+LONG = ("smg9", "pdw57", "ar556", "ak762", "lxc", "sg12", "gl40", "tz9", "mg5", "vx6", "sr8")
 BACK = np.array([[1., 0, 0], [0, 0, -1], [0, 1, 0]])   # dal gioco a Blender
 
 
@@ -221,6 +221,7 @@ def preview(name, folder):
     base = Matrix(((1, 0, 0, 0), (0, 0, -1, 0), (0, 1, 0, 0), (0, 0, 0, 1)))
     def eye(index, pose): shoot(folder / f"{name}_{index}.png", (900, 415), base @ pose.inverted(), fov=math.radians(66))
     hip = (0.085, -0.080, -0.27) if name == "pdw57" else (0.084, -0.070, -0.30) if long else (0.070, -0.050, -0.33)
+    if name == "vx6": hip = (0.114, -0.030, -0.35)
     turn = Matrix.Rotation(0.087 if long else 0.122, 4, "Y") @ Matrix.Rotation(0.026, 4, "X")
     far = -0.43 if long else -0.36
     eye(3, Matrix.Translation(hip) @ turn)

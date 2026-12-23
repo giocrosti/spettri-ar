@@ -32,6 +32,8 @@ BRANDS = {
     "p9": [(0, (-117, -49), (-15, 1)), (0, (13.5, 32.5), (-71, -52), True)],
     "m45": [(0, (-98, -22), (-17, -1)), (0, (7.7, 21.3), (-66.8, -53.2), True)],
     "pdw57": [(-1, (-247, -217), (26, 42)), (0, (-114, -72), (3, 34)), (0, (-110, 70), (-16, -2))],
+    "sg12": [(-1, (-128, 33), (-11, 2)), (-1, (-299, -224), (22, 32)), (1, (-376, -309), (22, 35))],
+    "gl40": [(-1, (-5, 19), (38, 63))],
 }
 WORK = 2048
 
@@ -284,6 +286,10 @@ def main():
     trigger = parts["Trigger"][0].reshape(-1, 3)
     top = trigger[trigger[:, 1] > trigger[:, 1].max() - 0.004]
     pivots = {key: np.zeros(3) for key in ORDER} | {"Trigger": (top.min(0) + top.max(0)) / 2}
+    if name == "vx6":
+        # Le canne girano: il nodo sta sul loro asse.
+        barrels = parts["Bolt"][0].reshape(-1, 3)
+        pivots["Bolt"] = (barrels.min(0) + barrels.max(0)) / 2 * [1, 1, 0]
     text = ['#usda 1.0\n(\n    defaultPrim = "Weapon"\n    metersPerUnit = 1\n    upAxis = "Y"\n)\n\ndef Xform "Weapon" (\n    kind = "component"\n)\n{\n'
             f'    custom string assetId = "{name}"\n    def Scope "Materials"\n    {{\n']
     used = sorted({m for d in parts.values() for m in np.unique(d[3])})

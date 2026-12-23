@@ -20,6 +20,9 @@ final class WeaponRig {
     private var aimingAmount: Float = 0
     private var recoil: Float = 0
     private var actionAmount: Float = 0
+    /// Secondi dall'ultimo colpo: la pompa si tira dopo lo sparo, non insieme.
+    private var sinceShot: Float = 9
+    private var barrels: Float = 0
     private var actionLocked = false
     private var flashFrames = 0
     private var flashScale: Float = 1
@@ -97,6 +100,12 @@ final class WeaponRig {
     /// Da chiamare con l'arma scelta in vetrina, prima della conferma.
     static func preload(_ kind: WeaponKind) { Task { @MainActor in await WeaponModel.preload(kind) } }
 
+    /// Dentro l'ottica resta tutto acceso, ma l'arma non si disegna.
+    func setScoped(_ scoped: Bool) {
+        guard let anchor, visible, anchor.isEnabled == scoped else { return }
+        anchor.isEnabled = !scoped
+    }
+
     func setVisible(_ visible: Bool) {
         self.visible = visible
         anchor?.isEnabled = visible
@@ -126,6 +135,7 @@ final class WeaponRig {
         recoil = min(1.35, recoil + min(1.2, specification.recoil * 0.44))
         actionAmount = 1
         actionLocked = empty
+        sinceShot = 0
         flashFrames = Int.random(in: 1...2)
         flashScale = Float.random(in: 0.75...1.27)
         flashAngle = Float.random(in: 0...(2 * .pi))
@@ -144,7 +154,8 @@ final class WeaponRig {
         }
     }
 
-    func update(deltaTime: Float, aiming: Bool, reloadProgress: Float, reloading: Bool, switching: Float = 0) {
+    func update(deltaTime: Float, aiming: Bool, reloadProgress: Float, reloading: Bool, switching: Float = 0,
+                spin: Float = 0) {
         guard let view, let model, visible, deltaTime.isFinite, deltaTime > 0 else { return }
         let dt = min(deltaTime, 0.05)
         elapsed += dt
@@ -172,6 +183,8 @@ final class WeaponRig {
         aimingAmount += ((aiming ? 1 : 0) - aimingAmount) * (1 - exp(-18 * dt))
         recoil *= exp(-21 * dt)
         actionAmount = max(0, actionAmount - dt / 0.095)
+        sinceShot += dt
+        barrels = (barrels + dt * 34 * spin).truncatingRemainder(dividingBy: 2 * .pi)
         switchingAmount = min(1, max(0, switching))
 
         let progress = reloading ? min(1, max(0, reloadProgress)) : 0
@@ -179,7 +192,7 @@ final class WeaponRig {
         reloadAmount = motion.lean
         if reloading {
             if !wasReloading { magazineDropped = false }
-            if progress >= ReloadMotion.drop && !magazineDropped {
+            if progress >= ReloadMotion.drop && !magazineDropped && !model.kind.loadsShells {
                 // Cade dal punto in cui la mano lo lascia, non da dov'era nel fotogramma prima.
                 applyPose()
                 model.poseMagazine(offset: ReloadMotion.travel(model.kind))
@@ -223,12 +236,16 @@ final class WeaponRig {
     private func resetWeaponMotion() {
         recoil = 0
         actionAmount = 0
+        sinceShot = 9
         actionLocked = false
         flashFrames = 0
         reloadAmount = 0
         magazineDropped = false
         wasReloading = false
     }
+
+    /// La corsa della pompa: indietro e avanti, coi due scatti che si sentono nello sparo.
+    private var pump: Float { sin(.pi * min(1, max(0, (sinceShot - 0.30) / 0.30))) }
 
     private func poseLeftHand(_ kind: WeaponKind) {
         guard let leftHand else { return }
@@ -241,6 +258,7 @@ final class WeaponRig {
         leftHand.show(hand)
         leftHand.entity.orientation = simd_slerp(near.rotation, far.rotation, hand.reach)
         leftHand.entity.position = near.translation + (far.translation - near.translation) * hand.reach + hand.offset
+        if kind == .sg12, let model { leftHand.entity.position.z += pump * model.profile.actionTravel * (1 - hand.reach) }
     }
 
     private func bounded(_ value: SIMD3<Float>, limit: Float) -> SIMD3<Float> {
@@ -255,13 +273,15 @@ final class WeaponRig {
         var hip: SIMD3<Float> = bullpup ? [0.085, -0.080, -0.27] : long ? [0.084, -0.070, -0.33] : [0.070, -0.050, -0.33]
         // Chi ha le tacche alte si tiene piu' in basso, o dal fianco coprirebbe il centro dello schermo.
         if long { hip.y -= max(0, model.sightHeight - 0.065) }
+        // Appesa sotto le mani: alla quota degli altri fucili si vedrebbero solo le mani.
+        if model.kind == .vx6 { hip += [0.03, 0.075, -0.05] }
         // La stanza virtuale inquadra il doppio della fotocamera: l'arma va tenuta piu' vicina
         // per occupare lo stesso spazio.
         if room != nil {
             let closer: SIMD3<Float> = long ? [1.1, 1.15, 0.8] : [1, 1, 0.62]
             hip *= closer
         }
-        let ads = SIMD3<Float>(0, -model.sightHeight, long ? -0.43 : -0.46)
+        let ads = model.kind == .vx6 ? hip + [-0.05, 0.01, 0.02] : SIMD3<Float>(0, -model.sightHeight, long ? -0.43 : -0.46)
         // Ricaricando l'arma sale e si gira, o il caricatore resterebbe sotto lo schermo.
         let lift: SIMD3<Float> = bullpup ? [-0.055, 0.085, -0.17] : long ? [-0.03, 0.105, -0.09] : [-0.03, 0.115, -0.10]
         let aimStability = 1 - aimingAmount * 0.80
@@ -281,7 +301,10 @@ final class WeaponRig {
         model.root.orientation = yaw * pitch * roll
         model.poseMagazine(offset: motion.magazine)
         poseLeftHand(model.kind)
-        model.poseAction(amount: max(actionLocked ? 1 : 0, actionAmount), triggerAmount: actionAmount)
+        // Solo chi ha un carrello o un otturatore resta aperto a vuoto.
+        let open: Float = actionLocked && ![.sg12, .vx6, .sr8].contains(model.kind) ? 1 : 0
+        let action = model.kind == .sg12 ? pump : model.kind == .sr8 ? max(actionAmount, pump) : max(open, actionAmount)
+        model.poseAction(amount: action, triggerAmount: actionAmount, turn: model.kind == .vx6 ? barrels : 0)
         model.flash.isEnabled = flashFrames > 0
         if flashFrames > 0 {
             model.flash.scale = SIMD3(repeating: flashScale * (reducedMotion ? 0.6 : 1))
@@ -324,17 +347,17 @@ private struct WeaponProfile {
         case .lxc:
             self = Self(muzzle: [0,-0.016,-0.487], magazine: [0,-0.060,-0.080], trigger: [0,-0.027,0.048], ejection: [0.030,0,-0.030], width: 0.052, actionTravel: 0.018, sightHeight: 0.076, longGun: true, tint: .systemOrange, finish: UIColor(white: 0.41, alpha: 1))
         case .sg12:
-            self = Self(muzzle: [0,0.02,-0.62], magazine: [0,-0.03,-0.10], trigger: [0,-0.03,0.03], ejection: [0.022,0.03,-0.05], width: 0.05, actionTravel: 0.07, sightHeight: 0.05, longGun: true, tint: white, finish: graphite)
+            self = Self(muzzle: [0,0.008,-0.591], magazine: [0,-0.008,-0.115], trigger: [0,-0.020,0.033], ejection: [0.020,0.024,-0.060], width: 0.044, actionTravel: 0.085, sightHeight: 0.044, longGun: true, tint: white, finish: graphite)
         case .sr8:
-            self = Self(muzzle: [0,0.02,-0.70], magazine: [0,-0.04,-0.08], trigger: [0,-0.03,0.03], ejection: [0.022,0.03,-0.05], width: 0.055, actionTravel: 0.06, sightHeight: 0.09, longGun: true, tint: white, finish: graphite)
+            self = Self(muzzle: [0,0.028,-0.724], magazine: [0,-0.004,-0.086], trigger: [0,-0.030,-0.003], ejection: [0.026,0.030,-0.080], width: 0.052, actionTravel: 0.045, sightHeight: 0.112, longGun: true, tint: white, finish: graphite)
         case .mg5:
-            self = Self(muzzle: [0,0.02,-0.60], magazine: [0,-0.04,-0.08], trigger: [0,-0.03,0.03], ejection: [0.022,0.03,-0.05], width: 0.06, actionTravel: 0.05, sightHeight: 0.09, longGun: true, tint: white, finish: graphite)
+            self = Self(muzzle: [0,0.028,-0.643], magazine: [0,-0.060,-0.100], trigger: [0,-0.025,-0.018], ejection: [0.034,0.012,-0.060], width: 0.066, actionTravel: 0.04, sightHeight: 0.082, longGun: true, tint: white, finish: graphite)
         case .gl40:
-            self = Self(muzzle: [0,0.02,-0.35], magazine: [0,-0.03,-0.08], trigger: [0,-0.03,0.03], ejection: [0.022,0.03,-0.05], width: 0.06, actionTravel: 0.03, sightHeight: 0.09, longGun: true, tint: white, finish: graphite)
+            self = Self(muzzle: [0,0.058,-0.278], magazine: [0,0.048,-0.020], trigger: [0,-0.010,-0.003], ejection: [0.030,0.050,0], width: 0.055, actionTravel: 0.004, sightHeight: 0.1, longGun: true, tint: white, finish: graphite)
         case .tz9:
-            self = Self(muzzle: [0,0.02,-0.45], magazine: [0,-0.03,-0.08], trigger: [0,-0.03,0.03], ejection: [0.022,0.03,-0.05], width: 0.06, actionTravel: 0.01, sightHeight: 0.09, longGun: true, tint: .cyan, finish: graphite)
+            self = Self(muzzle: [0,-0.050,-0.300], magazine: [0,-0.048,-0.127], trigger: [0,-0.080,0.020], ejection: [0.040,0,-0.100], width: 0.12, actionTravel: 0.006, sightHeight: 0.08, longGun: true, tint: .cyan, finish: graphite)
         case .vx6:
-            self = Self(muzzle: [0,-0.02,-0.55], magazine: [0,-0.05,-0.05], trigger: [0,-0.03,0.03], ejection: [0.03,0,-0.05], width: 0.09, actionTravel: 0, sightHeight: 0.12, longGun: true, tint: white, finish: graphite)
+            self = Self(muzzle: [0,-0.169,-0.804], magazine: [0,-0.260,-0.110], trigger: [0,-0.040,0.042], ejection: [0.060,-0.200,-0.060], width: 0.12, actionTravel: 0, sightHeight: 0.1, longGun: true, tint: white, finish: graphite)
         }
     }
 
@@ -456,7 +479,9 @@ private final class WeaponModel {
                                 (.extendedMagazine, "AddExtended"), (.quickMagazine, "AddQuick")] {
             guard let part = asset.findEntity(named: name) else { continue }
             guard upgrades.contains(upgrade) else { part.removeFromParent(); continue }
-            if upgrade == .extendedMagazine || upgrade == .quickMagazine {
+            // Serbatoi e cartuccere stanno sull'arma: coi colpi in mano non si muovono.
+            let still = kind == .sg12 || upgrade == .extendedMagazine && [.gl40, .sr8].contains(kind)
+            if (upgrade == .extendedMagazine || upgrade == .quickMagazine) && !still {
                 part.setParent(magazine, preservingWorldTransform: true)
             } else if upgrade == .sight && !profile.longGun {
                 // Sulle pistole il punto rosso e' avvitato al carrello, e arretra con lui.
@@ -493,7 +518,8 @@ private final class WeaponModel {
     /// Altezza dell'occhio mirando: tacche o punto rosso, dove li segna il modello.
     private(set) var sightHeight: Float
 
-    func poseAction(amount: Float, triggerAmount: Float) {
+    func poseAction(amount: Float, triggerAmount: Float, turn: Float = 0) {
+        if turn != 0 { action.orientation = simd_quatf(angle: turn, axis: [0, 0, 1]) * actionRest.rotation }
         action.position = actionRest.translation + SIMD3(0, 0, profile.actionTravel * amount)
         trigger.orientation = triggerRest.rotation * simd_quatf(angle: triggerAmount * 0.22, axis: [1, 0, 0])
     }

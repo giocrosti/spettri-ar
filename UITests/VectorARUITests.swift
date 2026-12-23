@@ -115,6 +115,29 @@ final class VectorARUITests: XCTestCase {
             XCTAssertEqual(XCTWaiter.wait(for: [mounted], timeout: 5), .completed)
         }
         capture("Cassa coi pezzi")
+        // Con lo zaino pieno bisogna dire quale arma lasciare: finche' non si sceglie, niente Si'.
+        app.swipeInArmory(to: "armory.sg12")
+        app.buttons["armory.sg12"].tap()
+        app.buttons["shop.buy"].tap()
+        XCTAssertTrue(yes.waitForExistence(timeout: 5))
+        yes.tap()
+        app.swipeInArmory(to: "armory.vx6")
+        app.buttons["armory.vx6"].tap()
+        app.buttons["shop.buy"].tap()
+        let leave = app.buttons["drop.sg12"]
+        XCTAssertTrue(leave.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["drop.ar556"].exists)
+        XCTAssertFalse(app.buttons["drop.p9"].exists)
+        XCTAssertFalse(yes.isEnabled)
+        capture("Quale lasciare")
+        leave.tap()
+        XCTAssertTrue(yes.isEnabled)
+        capture("Quale lasciare, scelta")
+        yes.tap()
+        capture("Minigun")
+        app.swipeInArmory(to: "armory.ar556")
+        app.buttons["armory.ar556"].tap()
+        app.buttons["armory.equip"].tap()
         // La schermata deve stare tutta fra i bordi, anche con le armi da confrontare.
         app.buttons["armory.ak762"].tap()
         XCTAssertTrue(app.frame.contains(app.buttons["armory.close"].frame))
@@ -167,6 +190,59 @@ final class VectorARUITests: XCTestCase {
         capture("Cambio arma")
     }
 
+    /// Il fantasma rosso, i cerchi a terra e la mappina.
+    @MainActor
+    func testRedGhostAndMap() {
+        let app = launch(["-GhostTest", "-RedWave"])
+        let room = app.buttons["home.virtual"]
+        XCTAssertTrue(room.waitForExistence(timeout: 20))
+        room.tap()
+        XCUIDevice.shared.orientation = .landscapeRight
+        defer { XCUIDevice.shared.orientation = .portrait }
+        let sample = app.buttons["ghost.sample"]
+        XCTAssertTrue(sample.waitForExistence(timeout: 20))
+        sample.tap()
+        let start = app.buttons["ghost.start"]
+        XCTAssertTrue(start.waitForExistence(timeout: 10))
+        start.tap()
+        let map = app.descendants(matching: .any)["ghost.map"]
+        XCTAssertTrue(map.waitForExistence(timeout: 30))
+        // I pulsanti stanno accanto alla mappina, non sotto.
+        XCTAssertGreaterThan(app.buttons["ghost.exit"].frame.minX, map.frame.maxX - 1)
+        let message = app.staticTexts["ghost.message"]
+        let red = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS 'Fantasma rosso'"), object: message)
+        XCTAssertEqual(XCTWaiter.wait(for: [red], timeout: 90), .completed)
+        for step in 1...8 { capture("Fantasma rosso \(step)") }
+        // Le armi grosse, una per volta: si comprano a gioco fermo e si guardano in mano.
+        let crate = app.buttons["ghost.shop"]
+        XCTAssertTrue(crate.waitForExistence(timeout: 10))
+        let yes = app.buttons["purchase.yes"]
+        var before: String?
+        for (name, title) in [("tz9", "Fulminatore"), ("gl40", "Lanciagranate"), ("sr8", "Precisione"), ("mg5", "Mitragliatrice"), ("sg12", "Pompa")] {
+            crate.tap()
+            app.swipeInArmory(to: "armory.\(name)")
+            app.buttons["armory.\(name)"].tap()
+            app.buttons["shop.buy"].tap()
+            XCTAssertTrue(yes.waitForExistence(timeout: 5))
+            if let before, app.buttons["drop.\(before)"].exists { app.buttons["drop.\(before)"].tap() }
+            yes.tap()
+            before = name
+            app.buttons["armory.close"].tap()
+            Thread.sleep(forTimeInterval: 1.2)
+            capture("In mano: \(title)")
+            let fire = app.descendants(matching: .any)["ghost.fire"]
+            fire.press(forDuration: 0.1)
+            capture("Sparo: \(title)")
+            if name == "sr8" {
+                let aim = app.descendants(matching: .any)["ghost.aim"]
+                aim.tap()
+                XCTAssertTrue(app.descendants(matching: .any)["ghost.scope"].waitForExistence(timeout: 5))
+                capture("Ottica")
+                aim.tap()
+            }
+        }
+    }
+
     @MainActor
     func testSettings() {
         let app = launch()
@@ -177,5 +253,18 @@ final class VectorARUITests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Impostazioni"].waitForExistence(timeout: 5))
         capture("Impostazioni")
         XCTAssertGreaterThan(app.frame.width, app.frame.height)
+    }
+}
+
+private extension XCUIApplication {
+    /// L'elenco delle armi scorre: si trascina finche' quella cercata non e' tutta sullo schermo.
+    @MainActor
+    func swipeInArmory(to id: String) {
+        let button = buttons[id]
+        let list = scrollViews.firstMatch
+        for _ in 0..<8 {
+            guard button.exists, !button.isHittable || button.frame.maxY > frame.maxY - 8 || button.frame.minY < 60 else { return }
+            if button.frame.midY > frame.midY { list.swipeUp(velocity: .slow) } else { list.swipeDown(velocity: .slow) }
+        }
     }
 }

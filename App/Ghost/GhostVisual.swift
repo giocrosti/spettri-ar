@@ -72,7 +72,7 @@ final class GhostVisual {
         private var count = -1
         private var bounds = BoundingBox()
 
-        mutating func set(_ mesh: LowLevelMesh, count next: Int, low: SIMD3<Float>, high: SIMD3<Float>) {
+        @MainActor mutating func set(_ mesh: LowLevelMesh, count next: Int, low: SIMD3<Float>, high: SIMD3<Float>) {
             let inside = all(low .>= bounds.min) && all(high .<= bounds.max)
             guard next != count || !inside else { return }
             if !inside { bounds = BoundingBox(min: low - 0.6, max: high + 0.6) }

@@ -8,11 +8,11 @@ public enum WeaponUpgrade: String, CaseIterable, Codable, Sendable {
     /// Quanto dura una ricarica rispetto ai tempi di catalogo, prima dei miglioramenti.
     public static let reloadPace: Float = 0.7
 
-    /// Chi non ha dispersione non se ne fa niente di un calcio. La minigun si tiene bassa e non si
-    /// mira, il fucile di precisione ha gia' la sua ottica, una granata non ha una testa da centrare.
+    /// Chi non ha dispersione non se ne fa niente di un calcio. La minigun si tiene bassa, senza
+    /// calcio ne' mirino, il fucile di precisione ha gia' la sua ottica, una granata non ha una testa da centrare.
     public func fits(_ kind: WeaponKind) -> Bool {
         switch self {
-        case .stock: kind.configuration.round == .hitscan
+        case .stock: kind.configuration.round == .hitscan && kind != .vx6
         case .sight: ![.vx6, .sr8, .gl40].contains(kind)
         case .quickMagazine, .extendedMagazine, .rounds: true
         }

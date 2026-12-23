@@ -45,7 +45,9 @@ struct GhostTrialScreen: View {
 
     var body: some View {
         ZStack {
-            GhostCameraView(trial: trial).ignoresSafeArea()
+            // L'ingrandimento e' dell'immagine gia' disegnata, attorno al centro: la mira non cambia.
+            GhostCameraView(trial: trial).scaleEffect(state.scoped ? 2.2 : 1).ignoresSafeArea()
+            if state.scoped { scope.ignoresSafeArea().allowsHitTesting(false) }
             RadialGradient(colors: [.clear, .red.opacity(0.75)], center: .center, startRadius: 90, endRadius: 460)
                 .opacity(max(slapFlash, state.stage == .playing && state.health <= 50 ? 0.35 : 0))
                 .ignoresSafeArea().allowsHitTesting(false)
@@ -341,6 +343,27 @@ struct GhostTrialScreen: View {
                 .foregroundStyle(quiet ? Color.white : Color.black)
                 .background(quiet ? Color.black.opacity(0.6) : ice, in: Capsule())
         }.buttonStyle(.plain).accessibilityIdentifier(id)
+    }
+
+    /// L'ottica: nero attorno, croce sottile al centro.
+    private var scope: some View {
+        GeometryReader { box in
+            let radius = box.size.height * 0.46
+            ZStack {
+                Rectangle().fill(.black).mask {
+                    ZStack {
+                        Rectangle()
+                        Circle().frame(width: radius * 2, height: radius * 2).blendMode(.destinationOut)
+                    }.compositingGroup()
+                }
+                Circle().stroke(.black, lineWidth: 5).blur(radius: 3).frame(width: radius * 2, height: radius * 2)
+                ForEach(0..<4) { index in
+                    Rectangle().fill(.black.opacity(0.85)).frame(width: 1.5, height: radius - 26)
+                        .offset(y: -(radius + 26) / 2).rotationEffect(.degrees(Double(index) * 90))
+                }
+            }.frame(width: box.size.width, height: box.size.height)
+        }
+        .accessibilityElement().accessibilityLabel("Ottica").accessibilityIdentifier("ghost.scope")
     }
 
     private var reticle: some View {

@@ -65,5 +65,11 @@ Modelli scaricati da Sketchfab, tutti con licenza [CC BY 4.0](https://creativeco
 | ak762 | [AKM - Free Lowpoly](https://sketchfab.com/3d-models/akm-free-lowpoly-409c8845a8034f92b860fdff752dc2dc) | [Vlasov Daniil](https://sketchfab.com/dan741vlasov) |
 | lx1 | [Pistol](https://sketchfab.com/3d-models/pistol-54c52df11e164b42992a7d418d99cd3f) | [SINNIK](https://sketchfab.com/sinnik) |
 | lxc | [Sci-fi rifle M13-Gaus](https://sketchfab.com/3d-models/sci-fi-rifle-m13-gaus-648847589fec4ecc9b91d7cdcc9c4d84) | [DigitalTales](https://sketchfab.com/irons) |
+| sg12 | [Remington 870 Police Magnum 12 Gauge Shotgun](https://sketchfab.com/3d-models/remington-870-police-magnum-12-gauge-shotgun-eea11de7e9d24b6683962b8388c319eb) | [8sianDude](https://sketchfab.com/haoliu95) |
+| sr8 | [Sci-Fi Sniper Rifle](https://sketchfab.com/3d-models/sci-fi-sniper-rifle-2d1bef3aa9ae47c5aee26cc3f032ab31) | [Matija Švaco](https://sketchfab.com/svacomatija) |
+| mg5 | [LMG](https://sketchfab.com/3d-models/lmg-8c24d7374ea64bdab1c30f49c69d5ed8) | [DJMaesen](https://sketchfab.com/bumstrum) |
+| gl40 | [Game Ready PBR Grenade Launcher GL-06](https://sketchfab.com/3d-models/game-ready-pbr-grenade-launcher-gl-06-c06031637904402c85179bfce8b73e28) | [Leo_Newman](https://sketchfab.com/Leo_Newman) |
+| tz9 | [Tesla Rifle](https://sketchfab.com/3d-models/tesla-rifle-71670e1c37ee471f815e21c457051bc8) | [giuseppe302](https://sketchfab.com/giuseppe302) |
+| vx6 | [M134 handheld (Minigun)](https://sketchfab.com/3d-models/m134-handheld-minigun-8f008c3e18934707a834cde8c72364f5) | [Alexander_Borisevich](https://sketchfab.com/boriseviav) |
 
 I file si rigenerano con `Scripts/build_weapons.py`, `pack_weapons.py` e `draw_weapons.py`. I nomi reali compaiono solo come titoli delle opere citate.
