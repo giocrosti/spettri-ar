@@ -27,10 +27,11 @@ ROOT = Path(__file__).resolve().parents[1]
 OUTPUT = ROOT / "Resources" / "Weapons"
 ORDER = ("Body", "Slide", "Bolt", "Magazine", "Trigger", "Irons", "AddSight", "AddStock", "AddExtended", "AddQuick")
 # Riquadri coi marchi incisi, nel sistema dell'arma: lato (0 = entrambi), z, y, in millimetri.
+# I medaglioni sono tondi: un riquadro cancellerebbe anche la zigrinatura attorno.
 BRANDS = {
-    "p9": [(0, (-117, -49), (-15, 1)), (0, (12, 34), (-73, -50))],
-    "m45": [(0, (-98, -22), (-17, -1)), (0, (5, 24), (-70, -50))],
-    "pdw57": [(-1, (-247, -217), (26, 42)), (0, (-110, 70), (-16, -2))],
+    "p9": [(0, (-117, -49), (-15, 1)), (0, (13.5, 32.5), (-71, -52), True)],
+    "m45": [(0, (-98, -22), (-17, -1)), (0, (7.7, 21.3), (-66.8, -53.2), True)],
+    "pdw57": [(-1, (-247, -217), (26, 42)), (0, (-114, -72), (3, 34)), (0, (-110, 70), (-16, -2))],
 }
 WORK = 2048
 
@@ -79,7 +80,7 @@ def branded(name, P, UV, size):
     mask = np.zeros((size, size), bool)
     normal = np.cross(P[:, 1] - P[:, 0], P[:, 2] - P[:, 0])
     normal /= np.maximum(np.linalg.norm(normal, axis=1, keepdims=True), 1e-12)
-    for side, (z0, z1), (y0, y1) in BRANDS.get(name, []):
+    for side, (z0, z1), (y0, y1), *disc in BRANDS.get(name, []):
         q = P * 1000
         hit = (abs(normal[:, 0]) > 0.6) & (q[..., 2].min(1) < z1) & (q[..., 2].max(1) > z0) & (q[..., 1].min(1) < y1) & (q[..., 1].max(1) > y0)
         if side: hit &= normal[:, 0] * side > 0
@@ -96,6 +97,7 @@ def branded(name, P, UV, size):
             inside = (u > -0.02) & (v > -0.02) & (u + v < 1.02)
             at = q[t, 0] + u[..., None] * (q[t, 1] - q[t, 0]) + v[..., None] * (q[t, 2] - q[t, 0])
             inside &= (at[..., 2] > z0) & (at[..., 2] < z1) & (at[..., 1] > y0) & (at[..., 1] < y1)
+            if disc: inside &= ((at[..., 2] - (z0 + z1) / 2) / (z1 - z0)) ** 2 + ((at[..., 1] - (y0 + y1) / 2) / (y1 - y0)) ** 2 < 0.25
             mask[y[inside], x[inside]] = True
     return binary_dilation(mask, iterations=2) if mask.any() else mask
 

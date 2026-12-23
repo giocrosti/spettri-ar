@@ -193,12 +193,12 @@ def icons(models):
     before = set(bpy.data.objects)
     bpy.ops.import_scene.gltf(filepath=str(Path(models) / "colt_government_model_1911_pre-series_70.glb"))
     fresh = [o for o in bpy.data.objects if o not in before]
-    rounds = [o for o in fresh if o.type == "MESH" and o.name.startswith(("Object_5", "Object_6"))]
+    rounds = [o for o in fresh if o.type == "MESH" and o.name.startswith("Object_5")]
     for item in fresh:
         if item.type == "MESH" and item not in rounds: item.hide_render = True
     points = corners(rounds)
     print("CARTUCCE", [(o.name, corners([o]).min(0).round(2), corners([o]).max(0).round(2)) for o in rounds])
-    camera, ortho = framed(points, size, 1.12, turn=25, lift=20)
+    camera, ortho = framed(points, size, 1.12, turn=52, lift=24)
     camera.translation += camera.to_3x3() @ Vector((0, 0, 30))
     bpy.context.scene.world.node_tree.nodes["Background"].inputs[1].default_value = 2.2
     shoot(ART / "part_rounds.png", size, camera, ortho=ortho)
@@ -232,11 +232,26 @@ def preview(name, folder):
     eye(6, Matrix.Translation((0, -marks["RedDot"][1], far)))
 
 
+def tidy(pattern):
+    """Colore azzerato dove non c'e' niente: i file pesano un decimo."""
+    for path in ART.glob(pattern):
+        image = bpy.data.images.load(str(path))
+        pixels = np.array(image.pixels[:]).reshape(-1, 4)
+        pixels[pixels[:, 3] < 0.004] = 0
+        image.pixels[:] = pixels.ravel()
+        image.save()
+        bpy.data.images.remove(image)
+
+
 def main():
     name, models, task, *rest = sys.argv[sys.argv.index("--") + 1:]
     bpy.ops.wm.read_factory_settings(use_empty=True)
-    if name == "icone": icons(models)
-    elif task == "arte": art(name)
+    if name == "icone":
+        icons(models)
+        tidy("part_*.png")
+    elif task == "arte":
+        art(name)
+        tidy(f"{name}*.png")
     else: preview(name, Path(rest[0]))
 
 

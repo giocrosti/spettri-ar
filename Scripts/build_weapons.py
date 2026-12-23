@@ -175,7 +175,7 @@ FITTINGS = {
     "smg9": dict(dot=-0.020, longer=0.030),
     "pdw57": dict(dot=-0.150, posts=(-0.245, -0.098)),
     "ar556": dict(dot=0.020, longer=0.032, rear=(0.094, 0.097)),
-    "ak762": dict(dot=0.030, longer=0.034),
+    "ak762": dict(dot=0.030, longer=0.034, down=(0, -0.92, -0.39)),
     "lx1": dict(dot=0.004, longer=0.024),
     "lxc": dict(dot=-0.010, posts=(-0.070, 0.036)),
 }
@@ -403,7 +403,8 @@ def furnish(name, parts):
         q = solid[0].reshape(-1, 3)
         low, _ = slab(-1, 0.022)
         up, _ = slab(0.020, 0.055)
-        down = low - up; down[0] = 0; down /= np.linalg.norm(down)
+        down = np.array(fit["down"]) if "down" in fit else low - up   # molto curvo: l'asse non si ricava
+        down[0] = 0; down /= np.linalg.norm(down)
         along = q @ down
         foot = along.max()
         grow = fit["longer"]
