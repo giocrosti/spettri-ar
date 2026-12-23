@@ -128,6 +128,8 @@ final class GhostTrial: ObservableObject {
     private let load = MainLoad()
     private var sharpness = Sharpness(scale: 3)
     private var nextMoan: TimeInterval = 0
+    /// Fin qui l'avviso del rosso non si copre: nelle ondate alte gli urlatori lo cancellerebbero subito.
+    private var redNotice: TimeInterval = 0
     private var now: TimeInterval = 0
     private var draft = GhostTrialState()
 
@@ -633,6 +635,8 @@ final class GhostTrial: ObservableObject {
         if arguments.contains("-LateWave") { match = GhostMatch(level: level, gates: gates, money: 60_000, skipping: 4) }
         // Da questa ondata il primo rosso entra senza dover prima eliminare nessuno.
         if arguments.contains("-RedWave") { match = GhostMatch(level: level, gates: gates, money: 60_000, skipping: 9) }
+        // Per guardare le armi nuove bastano pochi fantasmi: con tanti il simulatore rallenta troppo.
+        if arguments.contains("-Armory") { match = GhostMatch(level: level, gates: gates, money: 60_000, skipping: 0) }
         // La prova automatica misura i colpi: su un runner lento morirebbe prima di sparare.
         match.harmless = arguments.contains("-GhostTest")
         testTarget = nil
@@ -1114,7 +1118,7 @@ final class GhostTrial: ObservableObject {
             guard draft.stage == .playing else { return }
             haptics.play(.enemy)
             draft.slapSequence += 1
-            draft.message = "Urlo addosso! Spostati di lato quando parte l’onda."
+            if ProcessInfo.processInfo.systemUptime > redNotice { draft.message = "Urlo addosso! Spostati di lato quando parte l’onda." }
         case .lost:
             finish()
             draft.message = "Ti hanno preso all’ondata \(match.wave)"
@@ -1145,8 +1149,9 @@ final class GhostTrial: ObservableObject {
             audio.play(ghost.kind == .screamer || ghost.casting ? .ghostInhale : .ghostAttack, at: point)
             if ghost.casting && draft.stage == .playing {
                 draft.message = "Fantasma rosso! Lancia i fantasmini: guarda i cerchi a terra."
+                redNotice = ProcessInfo.processInfo.systemUptime + 3
             }
-            if ghost.kind == .screamer && draft.stage == .playing {
+            if ghost.kind == .screamer && draft.stage == .playing && ProcessInfo.processInfo.systemUptime > redNotice {
                 draft.message = "Urlatore! Spostati di lato o riparati dietro un mobile."
             }
         case .scream:

@@ -190,53 +190,68 @@ final class VectorARUITests: XCTestCase {
         capture("Cambio arma")
     }
 
-    /// Il fantasma rosso, i cerchi a terra e la mappina.
+    /// Entra nella stanza virtuale e fa partire la partita.
     @MainActor
-    func testRedGhostAndMap() {
-        let app = launch(["-GhostTest", "-RedWave"])
+    private func play(_ arguments: [String]) -> XCUIApplication {
+        let app = launch(["-GhostTest"] + arguments)
         let room = app.buttons["home.virtual"]
         XCTAssertTrue(room.waitForExistence(timeout: 20))
         room.tap()
         XCUIDevice.shared.orientation = .landscapeRight
-        defer { XCUIDevice.shared.orientation = .portrait }
         let sample = app.buttons["ghost.sample"]
         XCTAssertTrue(sample.waitForExistence(timeout: 20))
         sample.tap()
         let start = app.buttons["ghost.start"]
         XCTAssertTrue(start.waitForExistence(timeout: 10))
         start.tap()
+        return app
+    }
+
+    /// Il fantasma rosso lancia davvero, e la mappina lo conta.
+    @MainActor
+    func testRedGhostAndMap() {
+        let app = play(["-RedWave"])
+        defer { XCUIDevice.shared.orientation = .portrait }
         let map = app.descendants(matching: .any)["ghost.map"]
         XCTAssertTrue(map.waitForExistence(timeout: 30))
         // I pulsanti stanno accanto alla mappina, non sotto.
         XCTAssertGreaterThan(app.buttons["ghost.exit"].frame.minX, map.frame.maxX - 1)
-        let message = app.staticTexts["ghost.message"]
-        let red = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS 'Fantasma rosso'"), object: message)
-        XCTAssertEqual(XCTWaiter.wait(for: [red], timeout: 90), .completed)
-        for step in 1...8 { capture("Fantasma rosso \(step)") }
-        // Le armi grosse, una per volta: si comprano a gioco fermo e si guardano in mano.
+        // Non si guarda l'avviso: dura pochi secondi, e qui un'occhiata ne costa anche venti.
+        let small = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value CONTAINS 'fantasmini'"), object: map)
+        XCTAssertEqual(XCTWaiter.wait(for: [small], timeout: 150), .completed)
+        for step in 1...3 { capture("Fantasmini \(step)") }
+    }
+
+    /// Le armi grosse, una per volta: si comprano a gioco fermo e si guardano in mano.
+    @MainActor
+    func testNewWeaponsInHand() {
+        let app = play(["-Armory"])
+        defer { XCUIDevice.shared.orientation = .portrait }
         let crate = app.buttons["ghost.shop"]
-        XCTAssertTrue(crate.waitForExistence(timeout: 10))
+        XCTAssertTrue(crate.waitForExistence(timeout: 30))
         let yes = app.buttons["purchase.yes"]
         var before: String?
         for (name, title) in [("tz9", "Fulminatore"), ("gl40", "Lanciagranate"), ("sr8", "Precisione"), ("mg5", "Mitragliatrice"), ("sg12", "Pompa"), ("vx6", "Minigun")] {
             crate.tap()
+            XCTAssertTrue(app.buttons["armory.close"].waitForExistence(timeout: 10))
             app.swipeInArmory(to: "armory.\(name)")
             app.buttons["armory.\(name)"].tap()
             app.buttons["shop.buy"].tap()
-            XCTAssertTrue(yes.waitForExistence(timeout: 5))
+            XCTAssertTrue(yes.waitForExistence(timeout: 10))
             if let before, app.buttons["drop.\(before)"].exists { app.buttons["drop.\(before)"].tap() }
             yes.tap()
+            XCTAssertTrue(yes.waitForNonExistence(timeout: 10))
             before = name
             app.buttons["armory.close"].tap()
-            Thread.sleep(forTimeInterval: 1.2)
+            XCTAssertTrue(crate.waitForExistence(timeout: 10))
+            Thread.sleep(forTimeInterval: 2)
             capture("In mano: \(title)")
-            let fire = app.descendants(matching: .any)["ghost.fire"]
-            fire.press(forDuration: 0.1)
+            app.descendants(matching: .any)["ghost.fire"].press(forDuration: 0.1)
             capture("Sparo: \(title)")
             if name == "sr8" {
                 let aim = app.descendants(matching: .any)["ghost.aim"]
                 aim.tap()
-                XCTAssertTrue(app.descendants(matching: .any)["ghost.scope"].waitForExistence(timeout: 5))
+                XCTAssertTrue(app.descendants(matching: .any)["ghost.scope"].waitForExistence(timeout: 10))
                 capture("Ottica")
                 aim.tap()
             }
