@@ -192,11 +192,13 @@ struct GhostTrialScreen: View {
             VStack(alignment: .leading, spacing: 12) {
                 // Di lato: al centro coprirebbe chi si sta mirando.
                 VStack(alignment: .leading, spacing: 8) {
-                    if state.nearCrate {
-                        action("Apri la cassa", "shippingbox.fill", id: "ghost.shop") { trial.openShop() }
-                    }
                     if let seconds = state.countdown {
                         action("Ondata \(state.wave + 1) tra \(seconds) s", "forward.fill", id: "ghost.next", quiet: true) { trial.skipPause() }
+                    }
+                    // La cassa sta sotto: il conto alla rovescia sparisce da solo, e se stesse li' il pulsante
+                    // scivolerebbe via proprio mentre lo si tocca.
+                    if state.nearCrate {
+                        action("Apri la cassa", "shippingbox.fill", id: "ghost.shop") { trial.openShop() }
                     }
                 }
                 HStack(alignment: .bottom) {
