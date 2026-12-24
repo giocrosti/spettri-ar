@@ -191,6 +191,21 @@ final class GhostArmouryTests: XCTestCase {
         }
     }
 
+    func testCrimsonKeepsThrowingWhenItIsCloseEnoughToSlap() throws {
+        var red = Ghost(gate: try gate(), tuning: WaveRules(level: .hard, wave: 6).tuning(.crimson))
+        var slaps = 0
+        for _ in 0..<(60 * 15) {
+            for event in red.update(dt, player: player, blocked: { _ in false }) { if case .slap = event { slaps += 1 } }
+        }
+        XCTAssertGreaterThan(slaps, 0)
+        XCTAssertLessThan(hypot(red.pose.position.x - player.x, red.pose.position.z - player.z), 1.1)
+        var casts = 0
+        for _ in 0..<(60 * 20) {
+            casts += red.update(dt, player: player, mayCast: true, blocked: { _ in false }).filter { $0 == .cast }.count
+        }
+        XCTAssertGreaterThanOrEqual(casts, 2)
+    }
+
     func testMiniIsSmallButHittable() throws {
         let tuning = WaveRules(level: .hard, wave: 6).tuning(.mini)
         var mini = Ghost(thrown: [0, 1.5, 0], landing: [0, 0, 3], gate: try gate(), tuning: tuning)

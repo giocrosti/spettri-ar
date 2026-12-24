@@ -137,9 +137,10 @@ public struct GhostTuning: Sendable {
     public var screamComfort: ClosedRange<Float> = 2.2...2.9
     public var screamWindup: Float = 0.9
     public var screamRecovery: Float = 2
-    /// Ogni quanto il rosso lancia, e da che distanze.
+    /// Ogni quanto il rosso lancia, e da che distanze. Anche da vicinissimo: col minimo sopra la distanza
+    /// delle manate, arrivato addosso a chi sta fermo non lanciava piu'.
     public var castInterval: Float = 8
-    public var castRange: ClosedRange<Float> = 1.1...7
+    public var castRange: ClosedRange<Float> = 0.4...7
     public var castWindup: Float = 0.9
     public var scale: Float = 1
     public init() {}

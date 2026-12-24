@@ -91,7 +91,7 @@ final class GhostMatchTests: XCTestCase {
                     entries[door] += 1
                 }
                 // Uno ogni quattro secondi: a ogni caduta tutti gli ingressi sono gia' pronti.
-                if frame % 240 == 239, let slot = horde.slots.indices.first(where: { horde.slots[$0]?.phase == .hunting }) {
+                if frame % 240 == 239, let slot = horde.slots.indices.first(where: { horde.slots[$0].map { $0.alive && $0.phase != .emerging } ?? false }) {
                     _ = horde.hit(slot, damage: 1_000, head: false)
                 }
             }

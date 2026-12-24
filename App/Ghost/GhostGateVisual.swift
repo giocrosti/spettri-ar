@@ -36,8 +36,8 @@ final class GhostGateVisual {
         let layers: [(half: Float, color: UIColor, opacity: Float)] = switch look {
         case .open: [(0.070, UIColor(red: 0.45, green: 0, blue: 0.01, alpha: 1), 0.16),
                      (0.040, UIColor(red: 0.55, green: 0, blue: 0.02, alpha: 1), 0.30),
-                     (0.020, UIColor(red: 0.65, green: 0.01, blue: 0.02, alpha: 1), 0.75),
-                     (0.005, UIColor(red: 1, green: 0.16, blue: 0.12, alpha: 1), 1)]
+                     (0.020, UIColor(red: 0.52, green: 0, blue: 0.02, alpha: 1), 0.80),
+                     (0.005, UIColor(red: 0.80, green: 0.04, blue: 0.05, alpha: 1), 1)]
         case .chosen: [(0.095, UIColor(red: 0.65, green: 0, blue: 0.02, alpha: 1), 0.26),
                        (0.055, UIColor(red: 0.80, green: 0.02, blue: 0.03, alpha: 1), 0.50),
                        (0.028, UIColor(red: 0.95, green: 0.08, blue: 0.06, alpha: 1), 0.90),
