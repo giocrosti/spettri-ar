@@ -22,7 +22,7 @@ struct SettingsScreen: View {
                 Toggle(tr("Vibrazione", "Vibration"), isOn: $preferences.hapticsEnabled)
                 Picker(tr("Grafica", "Graphics"), selection: $preferences.graphicsProfile) {
                     ForEach(GraphicsProfile.allCases) { profile in Text(profile.label).tag(profile) }
-                }
+                }.tint(Theme.bone)
             }
             Section(tr("Audio", "Sound")) {
                 Toggle(tr("Audio", "Sound"), isOn: $preferences.audioEnabled)

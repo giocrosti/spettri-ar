@@ -149,7 +149,8 @@ struct StyleScreen: View {
                     }
                 }
             }.padding(2)
-        }.scrollIndicators(.hidden)
+            // Armi, guanti e porte hanno nomi uguali ("blood", "gold"): con una griglia sola SwiftUI riciclava la tessera, pistola compresa.
+        }.scrollIndicators(.hidden).id(tab)
     }
 
     private func choice(_ title: String, _ price: Int, mine: Bool, worn: Bool, chosen: Bool, id: String,
