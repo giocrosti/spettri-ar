@@ -30,8 +30,7 @@ struct MapsScreen: View {
 
     var body: some View {
         ZStack {
-            LinearGradient(colors: [Color(red: 0.07, green: 0.09, blue: 0.13), .black], startPoint: .top, endPoint: .bottom)
-                .ignoresSafeArea()
+            Theme.night.ignoresSafeArea()
             HStack(alignment: .top, spacing: 22) {
                 left.frame(width: 320)
                 if let current { detail(current) } else { empty }
@@ -43,22 +42,22 @@ struct MapsScreen: View {
         // Giocando si possono aggiungere ingressi: tornando la pianta va riletta.
         .onDisappear { plan = nil }
         .task(id: chosen) { await open() }
-        .alert("Nome della mappa", isPresented: $renaming) {
-            TextField("Nome", text: $name).accessibilityIdentifier("map.name.field")
-            Button("Annulla", role: .cancel) {}
-            Button("Salva") {
+        .alert(tr("Nome della mappa", "Map name"), isPresented: $renaming) {
+            TextField(tr("Nome", "Name"), text: $name).accessibilityIdentifier("map.name.field")
+            Button(tr("Annulla", "Cancel"), role: .cancel) {}
+            Button(tr("Salva", "Save")) {
                 if let chosen { HouseRecord.rename(chosen, to: name) }
                 refresh()
             }
         }
-        .confirmationDialog("Eliminare “\(current?.name ?? "")” da questo iPhone? Non si può annullare.", isPresented: $confirmDelete,
+        .confirmationDialog(tr("Eliminare “\(current?.name ?? "")” da questo iPhone? Non si può annullare.", "Delete “\(current?.name ?? "")” from this iPhone? This can’t be undone."), isPresented: $confirmDelete,
                             titleVisibility: .visible) {
-            Button("Elimina", role: .destructive) {
+            Button(tr("Elimina", "Delete"), role: .destructive) {
                 if let chosen { try? HouseRecord.delete(chosen) }
                 chosen = nil
                 refresh()
             }
-            Button("Annulla", role: .cancel) {}
+            Button(tr("Annulla", "Cancel"), role: .cancel) {}
         }
     }
 
@@ -91,8 +90,8 @@ struct MapsScreen: View {
                 Button { if editing { editing = false; selected = nil } else { dismiss() } } label: {
                     Image(systemName: "chevron.left").font(.headline).frame(width: 44, height: 44)
                         .background(.white.opacity(0.1), in: Circle())
-                }.buttonStyle(.plain).accessibilityLabel("Indietro").accessibilityIdentifier("maps.back")
-                Text(editing ? "Ingressi e casse" : "Le mie mappe").font(.title2.weight(.bold))
+                }.buttonStyle(.plain).accessibilityLabel(tr("Indietro", "Back")).accessibilityIdentifier("maps.back")
+                Text(editing ? tr("Ingressi e casse", "Entrances and crates") : tr("Le mie mappe", "My maps")).font(.title2.weight(.bold))
             }
             if editing, let ready {
                 LayoutEditor(layout: ready.layout, selected: selected, select: { selected = $0 },
@@ -126,7 +125,7 @@ struct MapsScreen: View {
     }
 
     private func summary(_ map: HouseInfo) -> String {
-        "\(Int(map.area.rounded())) m² · \(map.gates) \(map.gates == 1 ? "ingresso" : "ingressi") · \(map.crates) \(map.crates == 1 ? "cassa" : "casse")"
+        "\(Int(map.area.rounded())) m² · \(map.gates) \(map.gates == 1 ? tr("ingresso", "entrance") : tr("ingressi", "entrances")) · \(map.crates) \(map.crates == 1 ? tr("cassa", "crate") : tr("casse", "crates"))"
     }
 
     private func change(_ edit: (inout HouseRecord.Layout) -> Void) {
@@ -145,7 +144,7 @@ struct MapsScreen: View {
     // MARK: - Dettaglio
 
     private var empty: some View {
-        Text("Nessuna mappa salvata. Mappa una stanza o la casa, poi tocca Salva mappa.")
+        Text(tr("Nessuna mappa salvata. Mappa una stanza o la casa, poi tocca Salva mappa.", "No saved maps. Map a room or your home, then tap Save map."))
             .multilineTextAlignment(.center).foregroundStyle(.secondary).frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
@@ -154,34 +153,34 @@ struct MapsScreen: View {
             ZStack {
                 RoundedRectangle(cornerRadius: 14).fill(.white.opacity(0.05))
                 if broken {
-                    Text("Questa mappa non si legge più: eliminala e mappa di nuovo.").multilineTextAlignment(.center).padding()
+                    Text(tr("Questa mappa non si legge più: eliminala e mappa di nuovo.", "This map can’t be read any more: delete it and map again.")).multilineTextAlignment(.center).padding()
                 } else if let ready {
                     if let image = ready.image, let sketch = ready.sketch {
                         Image(uiImage: image).resizable().interpolation(.medium).aspectRatio(contentMode: .fit)
                             .overlay { Canvas { context, box in draw(ready.layout, sketch, context, box) } }
                             .padding(12)
-                            .accessibilityElement().accessibilityLabel("Pianta di \(map.name)").accessibilityIdentifier("map.plan")
+                            .accessibilityElement().accessibilityLabel(tr("Pianta di \(map.name)", "Plan of \(map.name)")).accessibilityIdentifier("map.plan")
                     } else {
-                        Text("Pianta non disponibile.").foregroundStyle(.secondary)
+                        Text(tr("Pianta non disponibile.", "Plan not available.")).foregroundStyle(.secondary)
                     }
                 } else {
                     ProgressView().controlSize(.large).tint(.white)
                 }
             }
             if editing {
-                Text("Per aggiungere ingressi o casse gioca la mappa e tocca Ingresso o Cassa.")
+                Text(tr("Per aggiungere ingressi o casse gioca la mappa e tocca Ingresso o Cassa.", "To add entrances or crates, play the map and tap Entrance or Crate."))
                     .font(.footnote).foregroundStyle(.white.opacity(0.7))
             } else {
                 HStack(spacing: 9) {
-                    NavigationLink { GhostTrialScreen(virtual: false, saved: map) } label: { label("Gioca", "play.fill", main: true) }
+                    NavigationLink { GhostTrialScreen(virtual: false, saved: map) } label: { label(tr("Gioca", "Play"), "play.fill", main: true) }
                         .disabled(broken).accessibilityIdentifier("map.play")
-                    Button { editing = true } label: { label("Modifica", "slider.horizontal.3") }
+                    Button { editing = true } label: { label(tr("Modifica", "Edit"), "slider.horizontal.3") }
                         .disabled(ready == nil).accessibilityIdentifier("map.edit")
-                    Button { name = map.name; renaming = true } label: { label("Rinomina", "pencil") }.accessibilityIdentifier("map.rename")
+                    Button { name = map.name; renaming = true } label: { label(tr("Rinomina", "Rename"), "pencil") }.accessibilityIdentifier("map.rename")
                     Button { confirmDelete = true } label: {
                         Image(systemName: "trash").font(.headline).foregroundStyle(.red).frame(width: 48, height: 46)
                             .background(.white.opacity(0.1), in: RoundedRectangle(cornerRadius: 12))
-                    }.accessibilityLabel("Elimina la mappa").accessibilityIdentifier("map.delete")
+                    }.accessibilityLabel(tr("Elimina la mappa", "Delete the map")).accessibilityIdentifier("map.delete")
                 }.buttonStyle(.plain)
             }
         }.frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -189,8 +188,8 @@ struct MapsScreen: View {
 
     private func label(_ title: String, _ icon: String, main: Bool = false) -> some View {
         Label(title, systemImage: icon).font(.subheadline.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.8)
-            .frame(maxWidth: .infinity, minHeight: 46).foregroundStyle(main ? Color.black : .white)
-            .background(main ? ice : .white.opacity(0.1), in: RoundedRectangle(cornerRadius: 12))
+            .frame(maxWidth: .infinity, minHeight: 46).foregroundStyle(.white)
+            .background(main ? Theme.red : .white.opacity(0.1), in: RoundedRectangle(cornerRadius: 12))
     }
 
     /// Ingressi come tratti rossi numerati, casse gialle: gli stessi numeri dell'elenco.

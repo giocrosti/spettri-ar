@@ -23,27 +23,27 @@ public enum WeaponUpgrade: String, CaseIterable, Codable, Sendable {
     public func title(_ kind: WeaponKind) -> String {
         let laser = kind.configuration.energy
         switch self {
-        case .quickMagazine: return laser ? "Cella rapida" : "Caricatore rapido"
-        case .extendedMagazine: return laser ? "Cella ampia" : "Caricatore ampio"
-        case .sight: return "Mirino a punto rosso"
+        case .quickMagazine: return laser ? tr("Cella rapida", "Quick cell") : tr("Caricatore rapido", "Quick magazine")
+        case .extendedMagazine: return laser ? tr("Cella ampia", "Large cell") : tr("Caricatore ampio", "Extended magazine")
+        case .sight: return tr("Mirino a punto rosso", "Red dot sight")
         case .rounds:
             switch kind.configuration.round {
-            case .beam: return "Raggio potenziato"
-            case .arc: return "Scarica potenziata"
-            case .grenade: return "Granate potenziate"
-            case .hitscan: return kind == .sg12 ? "Pallettoni" : "Proiettili potenziati"
+            case .beam: return tr("Raggio potenziato", "Boosted beam")
+            case .arc: return tr("Scarica potenziata", "Boosted arc")
+            case .grenade: return tr("Granate potenziate", "Boosted grenades")
+            case .hitscan: return kind == .sg12 ? tr("Pallettoni", "Buckshot") : tr("Proiettili potenziati", "Boosted rounds")
             }
-        case .stock: return kind.configuration.category == .pistol ? "Impugnatura stabile" : "Calcio stabilizzato"
+        case .stock: return kind.configuration.category == .pistol ? tr("Impugnatura stabile", "Steady grip") : tr("Calcio stabilizzato", "Stabilised stock")
         }
     }
 
     public var effect: String {
         switch self {
-        case .quickMagazine: "Ricarica più veloce del 35%"
-        case .extendedMagazine: "40% di colpi in più"
-        case .sight: "30% di danni in più alla testa"
-        case .rounds: "30% di danni in più"
-        case .stock: "Tiro dal fianco più preciso del 40%"
+        case .quickMagazine: tr("Ricarica più veloce del 35%", "35% faster reload")
+        case .extendedMagazine: tr("40% di colpi in più", "40% more rounds")
+        case .sight: tr("30% di danni in più alla testa", "30% more headshot damage")
+        case .rounds: tr("30% di danni in più", "30% more damage")
+        case .stock: tr("Tiro dal fianco più preciso del 40%", "40% tighter hip fire")
         }
     }
 
@@ -104,14 +104,14 @@ public struct WeaponTrait: Sendable, Equatable, Identifiable {
         let precision = 1 - spec.dispersionDegrees / 3
         return [
             // La radice tiene distinguibili le armi leggere accanto a quelle da un colpo solo.
-            Self(name: "Danno", value: spec.pellets > 1 ? "\(spec.pellets) × \(Int(spec.damage.rounded()))" : "\(Int(spec.damage.rounded()))",
+            Self(name: tr("Danno", "Damage"), value: spec.pellets > 1 ? "\(spec.pellets) × \(Int(spec.damage.rounded()))" : "\(Int(spec.damage.rounded()))",
                  level: bar((spec.damage * Float(spec.pellets) / 290).squareRoot())),
-            Self(name: "Cadenza", value: "\(Int(spec.rpm))/min", level: bar(spec.rpm / 1200)),
-            Self(name: "Precisione", value: "\(Int((bar(precision) * 100).rounded()))", level: bar(precision)),
-            Self(name: "Gittata", value: "\(Int(spec.range)) m", level: bar(spec.range / 60)),
-            Self(name: "Caricatore", value: "\(spec.magazineCapacity)", level: bar((Float(spec.magazineCapacity) / 280).squareRoot())),
+            Self(name: tr("Cadenza", "Fire rate"), value: "\(Int(spec.rpm))/min", level: bar(spec.rpm / 1200)),
+            Self(name: tr("Precisione", "Accuracy"), value: "\(Int((bar(precision) * 100).rounded()))", level: bar(precision)),
+            Self(name: tr("Gittata", "Range"), value: "\(Int(spec.range)) m", level: bar(spec.range / 60)),
+            Self(name: tr("Caricatore", "Magazine"), value: "\(spec.magazineCapacity)", level: bar((Float(spec.magazineCapacity) / 280).squareRoot())),
             // Qui meno e' meglio: la barra piena e' la ricarica istantanea.
-            Self(name: "Ricarica", value: String(format: "%.1f s", spec.reloadDuration).replacingOccurrences(of: ".", with: ","),
+            Self(name: tr("Ricarica", "Reload"), value: String(format: "%.1f s", spec.reloadDuration).replacingOccurrences(of: ".", with: tr(",", ".")),
                  level: bar(1 - spec.reloadDuration / 5))
         ]
     }

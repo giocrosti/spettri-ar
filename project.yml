@@ -3,15 +3,22 @@ options:
   minimumXcodeGenVersion: 2.44.0
   deploymentTarget:
     iOS: '18.0'
-  developmentLanguage: it
+  # La lingua di chi non ha ne' italiano ne' inglese.
+  developmentLanguage: en
 packages:
   VectorARCore:
     path: Core
 settings:
   base:
     SWIFT_VERSION: '6.0'
-    MARKETING_VERSION: '0.10.0'
-    CURRENT_PROJECT_VERSION: '10'
+    MARKETING_VERSION: '0.11.0'
+    CURRENT_PROJECT_VERSION: '11'
+  # SVILUPPO: acquisti finti, sezione Sviluppo e misure a fine partita. Va tolto da Release per l'App Store.
+  configs:
+    Debug:
+      SWIFT_ACTIVE_COMPILATION_CONDITIONS: DEBUG SVILUPPO
+    Release:
+      SWIFT_ACTIVE_COMPILATION_CONDITIONS: SVILUPPO
 targets:
   VectorAR:
     type: application
@@ -24,6 +31,10 @@ targets:
       - path: Resources/Weapons
         type: folder
       - path: Resources/WeaponArt
+        type: folder
+      - path: Resources/StoreArt
+        type: folder
+      - path: Resources/WeaponPaint
         type: folder
     dependencies:
       - package: VectorARCore

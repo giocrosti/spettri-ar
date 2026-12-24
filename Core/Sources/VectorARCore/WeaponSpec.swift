@@ -18,7 +18,20 @@ public enum WeaponKind: String, CaseIterable, Codable, CodingKey, Sendable {
     }
 
     public var configuration: WeaponSpec { WeaponSpec.catalog[self]! }
-    public var label: String { configuration.name }
+    public var label: String {
+        guard !GameLanguage.italian else { return configuration.name }
+        return switch self {
+        case .p9: "P9 Compact"
+        case .m45: "M45 Heavy"
+        case .lxc: "LX-C Charge laser"
+        case .sg12: "SG-12 Pump shotgun"
+        case .sr8: "SR-8 Sniper"
+        case .mg5: "MG-5 Machine gun"
+        case .gl40: "GL-40 Grenade launcher"
+        case .tz9: "TZ-9 Tesla rifle"
+        case .smg9, .pdw57, .ar556, .ak762, .lx1, .vx6: configuration.name
+        }
+    }
     public var primary: Bool { configuration.category != .pistol && configuration.category != .laser }
     /// Il laser a carica resta un'arma secondaria, ma e' lungo come un fucile e si regge in due.
     public var twoHanded: Bool { primary || self == .lxc }

@@ -2,45 +2,6 @@ import SwiftUI
 import UIKit
 import VectorARCore
 
-/// Un'arma com'e' adesso: l'immagine di base e sopra i pezzi montati.
-private struct WeaponArt: View {
-    let kind: WeaponKind
-    var upgrades: Set<WeaponUpgrade> = []
-
-    var body: some View {
-        ZStack {
-            picture(kind.rawValue)
-            // Il mirino per ultimo: e' il piu' vicino a chi guarda.
-            ForEach([WeaponUpgrade.stock, .extendedMagazine, .quickMagazine, .sight].filter(upgrades.contains), id: \.self) { upgrade in
-                picture("\(kind.rawValue)_\(upgrade.rawValue)")
-            }
-        }.accessibilityHidden(true)
-    }
-
-    @ViewBuilder private func picture(_ name: String) -> some View {
-        if let image = ArtShelf.image(name) { Image(uiImage: image).resizable().scaledToFit() }
-    }
-}
-
-@MainActor
-private enum ArtShelf {
-    private static var images: [String: UIImage] = [:]
-
-    static func image(_ name: String) -> UIImage? {
-        if let image = images[name] { return image }
-        guard let url = Bundle.main.url(forResource: name, withExtension: "png", subdirectory: "WeaponArt")
-                ?? Bundle.main.url(forResource: name, withExtension: "png"),
-              let image = UIImage(contentsOfFile: url.path) else { return nil }
-        images[name] = image
-        return image
-    }
-}
-
-/// Quello semplice di sistema scolorisce i pulsanti spenti, e un pezzo gia' montato sembrerebbe mancante.
-private struct SteadyButtonStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View { configuration.label.opacity(configuration.isPressed ? 0.7 : 1) }
-}
-
 /// L'acquisto in attesa di un si': niente si paga con un tocco solo.
 private enum Pending: Equatable {
     case weapon(WeaponKind)
@@ -60,7 +21,13 @@ struct ArmoryView: View {
     private let ice = Color(red: 0.72, green: 0.90, blue: 1)
 
     private var state: GhostTrialState { trial.state }
-    private var kinds: [WeaponKind] { shop ? [.p9] + GhostShop.stock : state.owned }
+    private var unlocked: Set<WeaponKind> { ProfileStore.shared.profile.weapons }
+    /// Prima quelle che si possono comprare; quelle da sbloccare in fondo, a ricordare cosa manca.
+    private var kinds: [WeaponKind] {
+        guard shop else { return state.owned }
+        return [.p9] + GhostShop.stock.filter(unlocked.contains) + SoulPrice.locked.filter { !unlocked.contains($0) }
+    }
+    private func paint(_ kind: WeaponKind) -> WeaponPaint { ProfileStore.shared.profile.paint(kind) }
     private var kind: WeaponKind { chosen ?? state.weapon }
     private var owned: Bool { state.owned.contains(kind) }
     private var mounted: Set<WeaponUpgrade> { state.upgrades[kind] ?? [] }
@@ -105,16 +72,16 @@ struct ArmoryView: View {
                 Text(question(item)).font(.title3.weight(.bold)).multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
                 if choosing {
-                    Text("Lo zaino è pieno: quale lasci?").font(.subheadline.weight(.semibold)).foregroundStyle(.orange)
+                    Text(tr("Lo zaino è pieno: quale lasci?", "Your backpack is full: which one do you drop?")).font(.subheadline.weight(.semibold)).foregroundStyle(.orange)
                     HStack(spacing: 10) { ForEach(droppable, id: \.self) { kind in leave(kind, enough: state.money + refund(kind) >= cost) } }
                 }
-                Text(choosing && dropping == nil ? "Costa \(cost) € meno il rimborso"
-                     : back > 0 ? "Costa \(cost) € · rimborso \(back) € · te ne restano \(left) €"
-                     : "Costa \(cost) € · te ne restano \(left) €")
+                Text(choosing && dropping == nil ? tr("Costa \(cost) € meno il rimborso", "Costs \(cost) € minus the refund")
+                     : back > 0 ? tr("Costa \(cost) € · rimborso \(back) € · te ne restano \(left) €", "Costs \(cost) € · refund \(back) € · \(left) € left")
+                     : tr("Costa \(cost) € · te ne restano \(left) €", "Costs \(cost) € · \(left) € left"))
                     .font(.subheadline.monospacedDigit()).foregroundStyle(.yellow)
                 HStack(spacing: 12) {
                     answer("No", id: "purchase.no", highlighted: false) { pending = nil }
-                    answer("Sì", id: "purchase.yes", highlighted: true) { confirm(item) }
+                    answer(tr("Sì", "Yes"), id: "purchase.yes", highlighted: true) { confirm(item) }
                         .disabled(choosing && dropping == nil).opacity(choosing && dropping == nil ? 0.4 : 1)
                 }
             }
@@ -127,9 +94,9 @@ struct ArmoryView: View {
     private func leave(_ item: WeaponKind, enough: Bool) -> some View {
         Button { dropping = item } label: {
             VStack(spacing: 2) {
-                WeaponArt(kind: item, upgrades: state.upgrades[item] ?? []).frame(height: 62)
+                WeaponArt(kind: item, upgrades: state.upgrades[item] ?? [], paint: paint(item)).frame(height: 62)
                 Text(item.label).font(.caption.weight(.bold)).lineLimit(1).minimumScaleFactor(0.7)
-                Text(enough ? "Rimborso \(refund(item)) €" : "Rimborso \(refund(item)) €: non basta")
+                Text(enough ? tr("Rimborso \(refund(item)) €", "Refund \(refund(item)) €") : tr("Rimborso \(refund(item)) €: non basta", "Refund \(refund(item)) €: not enough"))
                     .font(.caption2.monospacedDigit()).foregroundStyle(enough ? Color.yellow : Color.white.opacity(0.6))
                     .lineLimit(1).minimumScaleFactor(0.7)
             }
@@ -139,8 +106,8 @@ struct ArmoryView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(SteadyButtonStyle()).disabled(!enough).opacity(enough ? 1 : 0.5)
-        .accessibilityIdentifier("drop.\(item.rawValue)").accessibilityLabel("Lascia \(item.label)")
-        .accessibilityValue(dropping == item ? "scelta" : "")
+        .accessibilityIdentifier("drop.\(item.rawValue)").accessibilityLabel(tr("Lascia \(item.label)", "Drop \(item.label)"))
+        .accessibilityValue(dropping == item ? tr("scelta", "chosen") : "")
     }
 
     private func answer(_ title: String, id: String, highlighted: Bool, perform: @escaping () -> Void) -> some View {
@@ -154,9 +121,9 @@ struct ArmoryView: View {
 
     private func question(_ item: Pending) -> String {
         switch item {
-        case .weapon(let weapon): "Vuoi comprare \(weapon.label)?"
-        case .refill(let weapon): "Vuoi comprare le munizioni per \(weapon.label)?"
-        case .upgrade(let weapon, let upgrade): "Vuoi comprare \(upgrade.title(weapon)) per \(weapon.label)?"
+        case .weapon(let weapon): tr("Vuoi comprare \(weapon.label)?", "Buy \(weapon.label)?")
+        case .refill(let weapon): tr("Vuoi comprare le munizioni per \(weapon.label)?", "Buy ammo for \(weapon.label)?")
+        case .upgrade(let weapon, let upgrade): tr("Vuoi comprare \(upgrade.title(weapon)) per \(weapon.label)?", "Buy \(upgrade.title(weapon)) for \(weapon.label)?")
         }
     }
 
@@ -179,13 +146,13 @@ struct ArmoryView: View {
 
     private var header: some View {
         HStack(spacing: 14) {
-            Label(shop ? "Cassa d’armi" : "Zaino", systemImage: shop ? "shippingbox.fill" : "backpack.fill")
+            Label(shop ? tr("Cassa d’armi", "Weapon crate") : tr("Zaino", "Backpack"), systemImage: shop ? "shippingbox.fill" : "backpack.fill")
                 .font(.title3.weight(.bold))
             Spacer()
             Label("\(state.money) €", systemImage: "banknote.fill")
                 .font(.headline.monospacedDigit()).foregroundStyle(.yellow)
             Button { trial.closePanel() } label: {
-                Text("Torna al gioco").font(.subheadline.weight(.bold)).foregroundStyle(.black)
+                Text(tr("Torna al gioco", "Back to the game")).font(.subheadline.weight(.bold)).foregroundStyle(.black)
                     .padding(.horizontal, 16).padding(.vertical, 7).background(ice, in: Capsule())
             }.accessibilityIdentifier("armory.close")
         }
@@ -207,7 +174,7 @@ struct ArmoryView: View {
                 }
                 if !shop {
                     ForEach(state.owned.count..<(Arsenal.bought + 1), id: \.self) { _ in
-                        Text("Posto libero").font(.subheadline).foregroundStyle(.white.opacity(0.45))
+                        Text(tr("Posto libero", "Empty slot")).font(.subheadline).foregroundStyle(.white.opacity(0.45))
                             .frame(maxWidth: .infinity, minHeight: 66)
                             .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(.white.opacity(0.2), style: .init(lineWidth: 1, dash: [5])))
                     }
@@ -217,15 +184,18 @@ struct ArmoryView: View {
     }
 
     private func cell(_ item: WeaponKind) -> some View {
-        let mine = state.owned.contains(item)
+        let mine = state.owned.contains(item), open = mine || unlocked.contains(item)
         return HStack(spacing: 6) {
-            WeaponArt(kind: item, upgrades: state.upgrades[item] ?? []).frame(width: 100, height: 50)
+            WeaponArt(kind: item, upgrades: state.upgrades[item] ?? [], paint: paint(item)).frame(width: 100, height: 50)
+                .opacity(open ? 1 : 0.4)
             VStack(alignment: .leading, spacing: 2) {
                 Text(item.label).font(.subheadline.weight(.bold)).lineLimit(2).minimumScaleFactor(0.8)
                 if item == state.weapon {
-                    Text("In mano").font(.caption.weight(.semibold)).foregroundStyle(ice)
+                    Text(tr("In mano", "In hand")).font(.caption.weight(.semibold)).foregroundStyle(ice)
                 } else if mine {
-                    Text(shop ? "Nello zaino" : state.supplies[item] ?? "").font(.caption.monospacedDigit()).foregroundStyle(.white.opacity(0.75))
+                    Text(shop ? tr("Nello zaino", "In backpack") : state.supplies[item] ?? "").font(.caption.monospacedDigit()).foregroundStyle(.white.opacity(0.75))
+                } else if !open {
+                    Label(tr("Bloccata", "Locked"), systemImage: "lock.fill").font(.caption.weight(.semibold)).foregroundStyle(.white.opacity(0.6))
                 } else {
                     Text("\(GhostShop.price(item)) €").font(.caption.weight(.semibold).monospacedDigit())
                         .foregroundStyle(state.money >= GhostShop.price(item) ? Color.yellow : Color.white.opacity(0.5))
@@ -249,7 +219,7 @@ struct ArmoryView: View {
                         .accessibilityIdentifier("armory.name")
                     Text(owned ? "\(Self.mode(kind.configuration.mode)) · \(state.supplies[kind] ?? "")" : Self.mode(kind.configuration.mode))
                         .font(.caption.monospacedDigit()).foregroundStyle(.white.opacity(0.7))
-                    WeaponArt(kind: kind, upgrades: mounted).frame(maxWidth: .infinity, maxHeight: .infinity)
+                    WeaponArt(kind: kind, upgrades: mounted, paint: paint(kind)).frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
                 VStack(spacing: 7) {
                     traits
@@ -289,20 +259,24 @@ struct ArmoryView: View {
                 .accessibilityElement(children: .combine)
             }
             if shop && kind != state.weapon {
-                Text("La tacca bianca è l’arma che hai in mano").font(.caption2).foregroundStyle(.white.opacity(0.6))
+                Text(tr("La tacca bianca è l’arma che hai in mano", "The white mark is the weapon in your hand")).font(.caption2).foregroundStyle(.white.opacity(0.6))
             }
         }
     }
 
     @ViewBuilder private var command: some View {
-        if !owned {
+        if !owned && !unlocked.contains(kind) {
+            Label(tr("Si sblocca nell’Armeria, dal menu", "Unlock it in the Armory, from the menu"), systemImage: "lock.fill").font(.caption.weight(.semibold))
+                .multilineTextAlignment(.center).foregroundStyle(.white.opacity(0.75)).frame(maxWidth: .infinity, minHeight: 38)
+                .accessibilityIdentifier("shop.locked")
+        } else if !owned {
             let price = GhostShop.price(kind)
             VStack(spacing: 3) {
                 if !droppable.isEmpty {
-                    Text("Zaino pieno: sceglierai quale lasciare").font(.caption2).foregroundStyle(.orange)
+                    Text(tr("Zaino pieno: sceglierai quale lasciare", "Backpack full: you’ll choose which one to drop")).font(.caption2).foregroundStyle(.orange)
                         .lineLimit(1).minimumScaleFactor(0.7)
                 }
-                button("Compra · \(price) €", id: "shop.buy", enabled: budget >= price) {
+                button(tr("Compra · \(price) €", "Buy · \(price) €"), id: "shop.buy", enabled: budget >= price) {
                     dropping = nil
                     pending = .weapon(kind)
                 }
@@ -312,13 +286,13 @@ struct ArmoryView: View {
                 if shop && kind != .p9 {
                     let full = state.stocked.contains(kind)
                     let price = GhostShop.refillPrice(kind)
-                    button(full ? "Colpi al completo" : "Munizioni · \(price) €", id: "shop.refill",
+                    button(full ? tr("Colpi al completo", "Ammo full") : tr("Munizioni · \(price) €", "Ammo · \(price) €"), id: "shop.refill",
                            enabled: !full && state.money >= price) { pending = .refill(kind) }
                 }
                 if kind != state.weapon {
-                    button("Impugna", id: "armory.equip", enabled: true) { trial.equip(kind) }
+                    button(tr("Impugna", "Equip"), id: "armory.equip", enabled: true) { trial.equip(kind) }
                 } else if !shop || kind == .p9 {
-                    Text("In mano").font(.subheadline.weight(.bold)).foregroundStyle(ice).frame(maxWidth: .infinity, minHeight: 38)
+                    Text(tr("In mano", "In hand")).font(.subheadline.weight(.bold)).foregroundStyle(ice).frame(maxWidth: .infinity, minHeight: 38)
                 }
             }
         }
@@ -357,7 +331,7 @@ struct ArmoryView: View {
                         Image(uiImage: image).resizable().scaledToFit().frame(width: 34, height: 40)
                     }
                 }
-                Text(has ? "Montato" : !shop ? "Non montato" : owned ? "\(price) €" : "\(price) € + arma")
+                Text(has ? tr("Montato", "Fitted") : !shop ? tr("Non montato", "Not fitted") : owned ? "\(price) €" : tr("\(price) € + arma", "\(price) € + weapon"))
                     .font(.caption.weight(.bold).monospacedDigit())
                     .lineLimit(1).minimumScaleFactor(0.6)
                     .foregroundStyle(has ? ice : enabled ? Color.yellow : Color.white.opacity(0.5))
@@ -369,15 +343,15 @@ struct ArmoryView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(SteadyButtonStyle()).disabled(!enabled)
-        .accessibilityIdentifier("part.\(upgrade.rawValue)").accessibilityValue(has ? "montato" : "")
+        .accessibilityIdentifier("part.\(upgrade.rawValue)").accessibilityValue(has ? tr("montato", "fitted") : "")
     }
 
     private static func mode(_ mode: FireMode) -> String {
         switch mode {
-        case .semi: "Colpo singolo"
-        case .auto: "A raffica"
-        case .burst(let count): "Raffica da \(count)"
-        case .charge: "A carica"
+        case .semi: tr("Colpo singolo", "Single shot")
+        case .auto: tr("A raffica", "Full auto")
+        case .burst(let count): tr("Raffica da \(count)", "\(count)-round burst")
+        case .charge: tr("A carica", "Charged")
         }
     }
 }

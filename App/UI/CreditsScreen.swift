@@ -29,15 +29,16 @@ struct CreditsScreen: View {
                     }
                 }
             } header: {
-                Text("Modelli delle armi")
+                Text(tr("Modelli delle armi", "Weapon models"))
             } footer: {
-                Text("Da Sketchfab, con licenza Creative Commons Attribuzione 4.0. Per il gioco sono stati divisi in parti mobili, ripuliti dai marchi, alleggeriti e completati con mirini, calci e caricatori.")
+                Text(tr("Da Sketchfab, con licenza Creative Commons Attribuzione 4.0. Per il gioco sono stati divisi in parti mobili, ripuliti dai marchi, alleggeriti, completati con mirini, calci e caricatori, e resi colorabili.",
+                        "From Sketchfab, under the Creative Commons Attribution 4.0 licence. For this game they were split into moving parts, cleared of brands, simplified, fitted with sights, stocks and magazines, and made paintable."))
             }
             Section {
-                if let url = URL(string: "https://creativecommons.org/licenses/by/4.0/deed.it") {
-                    Link("Testo della licenza", destination: url)
+                if let url = URL(string: "https://creativecommons.org/licenses/by/4.0/deed.\(tr("it", "en"))") {
+                    Link(tr("Testo della licenza", "Licence text"), destination: url)
                 }
             }
-        }.navigationTitle("Crediti")
+        }.navigationTitle(tr("Crediti", "Credits"))
     }
 }

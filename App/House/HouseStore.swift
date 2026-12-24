@@ -71,7 +71,7 @@ struct HouseRecord: Codable, Sendable {
         } else {
             // Una casa della 0.9.0, o una scheda rovinata: si ricostruisce, una volta sola.
             let record = (try? Data(contentsOf: file(id))).flatMap { try? PropertyListDecoder().decode(HouseRecord.self, from: $0) }
-            result = HouseInfo(id: id, name: "Casa", area: record?.area ?? 0, saved: .now, used: .now)
+            result = HouseInfo(id: id, name: tr("Casa", "Home"), area: record?.area ?? 0, saved: .now, used: .now)
             try? write(result, to: infoFile(id))
         }
         let layout = arrangement(id)
@@ -102,13 +102,13 @@ struct HouseRecord: Codable, Sendable {
     /// Un nome libero da proporre.
     static func freeName() -> String {
         let taken = Set(list().map(\.name))
-        guard taken.contains("Casa") else { return "Casa" }
-        return (2...).lazy.map { "Mappa \($0)" }.first { !taken.contains($0) } ?? "Mappa"
+        guard taken.contains(tr("Casa", "Home")) else { return tr("Casa", "Home") }
+        return (2...).lazy.map { tr("Mappa \($0)", "Map \($0)") }.first { !taken.contains($0) } ?? tr("Mappa", "Map")
     }
 
     private static func tidy(_ name: String) -> String {
         let clean = name.trimmingCharacters(in: .whitespacesAndNewlines).prefix(nameLimit)
-        return clean.isEmpty ? "Casa" : String(clean)
+        return clean.isEmpty ? tr("Casa", "Home") : String(clean)
     }
 
     // MARK: - Scrittura
@@ -198,7 +198,7 @@ struct HouseRecord: Codable, Sendable {
                      GhostGate(kind: .window, first: [-2.9, floor + 1.5, 0.5], second: [-2.9, floor + 1.5, -0.5], viewer: [0, 0, 1.6], floor: floor)]
         let record = HouseRecord(floor: floor, area: FloorPlan(mesh: mesh, floor: floor).freeArea, walls: [], gates: gates.compactMap { $0 },
                                  crates: [GhostCrate(position: [1.15, floor, 0.9], yaw: -0.9)], mesh: mesh.encoded(), map: Data())
-        for name in ["Casa al mare", "Casa"] { _ = try? record.save(id: nil, name: name) }
+        for name in [tr("Casa al mare", "Beach house"), tr("Casa", "Home")] { _ = try? record.save(id: nil, name: name) }
     }
     #endif
 }

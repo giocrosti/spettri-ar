@@ -11,7 +11,7 @@ struct GhostTrialState: Equatable {
     enum Panel: Equatable { case paused, backpack, shop }
     enum Stage: Equatable { case unavailable, relocating, preparing, scanning, firstEdge, secondEdge, crate, editing, ready, playing, lost }
     var stage = Stage.scanning
-    var message = "Inquadra lentamente il pavimento, le pareti e la porta."
+    var message = tr("Inquadra lentamente il pavimento, le pareti e la porta.", "Slowly point at the floor, the walls and the door.")
     var canChoose = false
     /// Metri quadri di pavimento visti finora.
     var area = 0
@@ -54,6 +54,9 @@ struct GhostTrialState: Equatable {
     var scoped = false
     /// Misure di fluidita' dell'ultima partita.
     var report = ""
+    /// Anime guadagnate in questa partita, e se l'ondata raggiunta e' un primato.
+    var souls = 0
+    var record = false
     var onTarget = false
     var hitSequence = 0
     var hitWasHead = false
@@ -98,6 +101,9 @@ final class GhostTrial: ObservableObject {
     private var crates: [GhostCrate] = []
     private var crateVisuals: [CrateVisual] = []
     private var match: GhostMatch?
+    /// Quanto della partita e' gia' finito nel profilo.
+    private var banked = MatchTally()
+    private var oldRecord = 0
     private var visuals: [GhostVisual] = []
     /// Quale fantasma sta mostrando ogni lenzuolo.
     private var shown: [Int] = []
@@ -173,11 +179,11 @@ final class GhostTrial: ObservableObject {
             room = VirtualRoom(view: view)
             floor = VirtualRoom.floorY
             draft.canChoose = true
-            draft.message = "Stanza virtuale: un dito per mirare, due per spostarti."
+            draft.message = tr("Stanza virtuale: un dito per mirare, due per spostarti.", "Virtual room: one finger to aim, two to move.")
         } else {
             guard capabilities.supported else {
                 draft.stage = .unavailable
-                draft.message = "Serve un iPhone Pro con LiDAR. Puoi comunque usare la stanza virtuale."
+                draft.message = tr("Serve un iPhone Pro con LiDAR. Puoi comunque usare la stanza virtuale.", "You need an iPhone Pro with LiDAR. You can still use the virtual room.")
                 publish()
                 return
             }
@@ -215,6 +221,8 @@ final class GhostTrial: ObservableObject {
     func pause() {
         guard running else { return }
         running = false
+        // Da qui iOS puo' chiudere l'app senza avvisare: quel che si e' guadagnato va messo al sicuro.
+        if let match { bank(match) }
         // Rientrando nell'app non ci si deve ritrovare i fantasmi addosso.
         if draft.stage == .playing && draft.panel == nil { show(.paused) }
         audio.pause()
@@ -241,7 +249,7 @@ final class GhostTrial: ObservableObject {
                 self.resume()
             }
         default:
-            draft.message = "Consenti l’accesso alla fotocamera nelle Impostazioni di iOS."
+            draft.message = tr("Consenti l’accesso alla fotocamera nelle Impostazioni di iOS.", "Allow camera access in iOS Settings.")
             publish()
         }
     }
@@ -265,7 +273,7 @@ final class GhostTrial: ObservableObject {
         guard let mapID else { return }
         loading = true
         draft.stage = .relocating
-        draft.message = "Carico la casa salvata…"
+        draft.message = tr("Carico la casa salvata…", "Loading your saved home…")
         Task { [weak self] in
             let loaded = await Task.detached(priority: .userInitiated) { () -> (record: HouseRecord, mesh: HouseMesh, plan: FloorPlan, routes: HouseRoutes)? in
                 guard let saved = try? HouseRecord.read(mapID) else { return nil }
@@ -279,7 +287,7 @@ final class GhostTrial: ObservableObject {
                   (try? await built.build(loaded.mesh)) != nil else {
                 built.remove()
                 self.loading = false
-                self.startOver(message: "La casa salvata non si legge più: va mappata di nuovo.")
+                self.startOver(message: tr("La casa salvata non si legge più: va mappata di nuovo.", "The saved home can’t be read any more: map it again."))
                 return
             }
             guard self.view === view else { built.remove(); return }
@@ -294,7 +302,7 @@ final class GhostTrial: ObservableObject {
             self.loading = false
             self.draft.frozen = true
             self.draft.area = Int(loaded.record.area.rounded())
-            self.draft.message = "Inquadra lentamente una stanza già mappata."
+            self.draft.message = tr("Inquadra lentamente una stanza già mappata.", "Slowly point at a room you already mapped.")
             self.publish()
             self.resume()
         }
@@ -312,15 +320,15 @@ final class GhostTrial: ObservableObject {
         haptics.play(.bonus)
         if gates.isEmpty {
             draft.stage = .scanning
-            draft.message = "Casa riconosciuta. Scegli da dove entreranno."
+            draft.message = tr("Casa riconosciuta. Scegli da dove entreranno.", "Home recognised. Pick where they’ll come in.")
         } else {
             draft.stage = .ready
-            draft.message = "Casa riconosciuta. Libera lo spazio attorno a te e non correre."
+            draft.message = tr("Casa riconosciuta. Libera lo spazio attorno a te e non correre.", "Home recognised. Clear the space around you and don’t run.")
         }
     }
 
     /// Lascia perdere la casa salvata, che resta sul telefono, e mappa da capo.
-    func startOver(message: String = "Inquadra lentamente il pavimento, le pareti e la porta.") {
+    func startOver(message: String = tr("Inquadra lentamente il pavimento, le pareti e la porta.", "Slowly point at the floor, the walls and the door.")) {
         guard !virtual, !loading, let view else { return }
         clearMatch()
         clearLayout()
@@ -356,7 +364,7 @@ final class GhostTrial: ObservableObject {
         draft.frozen = false
         draft.houseSaved = false
         draft.stage = .scanning
-        draft.message = "Cammina piano nelle altre stanze, con le porte interne aperte."
+        draft.message = tr("Cammina piano nelle altre stanze, con le porte interne aperte.", "Walk slowly through the other rooms, with inside doors open.")
         showReconstruction(in: view)
         view.session.run(scanning())
         publish()
@@ -416,7 +424,7 @@ final class GhostTrial: ObservableObject {
         guard !virtual, !gates.isEmpty, [.ready, .lost].contains(draft.stage), let view else { return }
         clearMatch()
         draft.stage = .preparing
-        draft.message = "Salvo la casa…"
+        draft.message = tr("Salvo la casa…", "Saving your home…")
         publish()
         Task { [weak self] in
             do {
@@ -436,12 +444,12 @@ final class GhostTrial: ObservableObject {
                 self.draft.mapName = info.name
                 self.draft.houseSaved = true
                 self.settle()
-                self.draft.message = "“\(info.name)” salvata. La ritrovi nel menu, in Le mie mappe."
+                self.draft.message = tr("“\(info.name)” salvata. La ritrovi nel menu, in Le mie mappe.", "“\(info.name)” saved. Find it in the menu, under Maps.")
                 self.publish()
             } catch {
                 guard let self, self.draft.stage == .preparing else { return }
                 self.settle()
-                self.draft.message = "Non ancora salvata: cammina qualche secondo inquadrando le stanze, poi riprova."
+                self.draft.message = tr("Non ancora salvata: cammina qualche secondo inquadrando le stanze, poi riprova.", "Not saved yet: walk around for a few seconds pointing at the rooms, then try again.")
                 self.publish()
             }
         }
@@ -468,7 +476,7 @@ final class GhostTrial: ObservableObject {
         firstEdge = nil
         view?.debugOptions.remove(.showSceneUnderstanding)
         draft.stage = .firstEdge
-        draft.message = "Mira allo stipite sinistro, poi tocca Segna."
+        draft.message = tr("Mira allo stipite sinistro, poi tocca Segna.", "Aim at the left side of the frame, then tap Mark.")
         publish()
     }
 
@@ -476,7 +484,7 @@ final class GhostTrial: ObservableObject {
         guard !gates.isEmpty, crates.count < Self.maxCrates else { return }
         clearMatch()
         draft.stage = .crate
-        draft.message = "Mira al pavimento dove vuoi la cassa: raggiungibile, ma non davanti a un ingresso."
+        draft.message = tr("Mira al pavimento dove vuoi la cassa: raggiungibile, ma non davanti a un ingresso.", "Aim at the floor where you want the crate: within reach, but not in front of an entrance.")
         publish()
     }
 
@@ -487,7 +495,7 @@ final class GhostTrial: ObservableObject {
         marker = nil
         if gates.isEmpty {
             draft.stage = .scanning
-            draft.message = "Scegli da dove entreranno."
+            draft.message = tr("Scegli da dove entreranno.", "Pick where they’ll come in.")
         } else {
             settle()
         }
@@ -499,7 +507,7 @@ final class GhostTrial: ObservableObject {
         clearLayout()
         storeLayout()
         draft.stage = .scanning
-        draft.message = "Scegli da dove entreranno."
+        draft.message = tr("Scegli da dove entreranno.", "Pick where they’ll come in.")
         publish()
     }
 
@@ -524,7 +532,7 @@ final class GhostTrial: ObservableObject {
         clearMatch()
         draft.stage = .editing
         select(facing())
-        draft.message = "Scegli un ingresso o una cassa. Quello acceso è l’ingresso scelto."
+        draft.message = tr("Scegli un ingresso o una cassa. Quello acceso è l’ingresso scelto.", "Pick an entrance or a crate. The bright one is the chosen entrance.")
         publish()
     }
 
@@ -557,7 +565,7 @@ final class GhostTrial: ObservableObject {
         guard draft.stage == .editing, gates.indices.contains(index), let ray = centerRay() else { return }
         let gate = gates[index]
         guard let level = gate.level(origin: ray.origin, direction: ray.direction) else {
-            draft.message = "Punta il mirino sull’ingresso acceso, all’altezza che vuoi."
+            draft.message = tr("Punta il mirino sull’ingresso acceso, all’altezza che vuoi.", "Point the crosshair at the bright entrance, at the height you want.")
             publish()
             return
         }
@@ -599,7 +607,7 @@ final class GhostTrial: ObservableObject {
         for visual in gateVisuals { visual.remove() }
         gateVisuals = gates.indices.map { index in
             let look: GhostGateVisual.Look = draft.selected == index ? .chosen : draft.closed.contains(index) ? .closed : .open
-            let visual = GhostGateVisual(gate: gates[index], virtual: virtual, look: look)
+            let visual = GhostGateVisual(gate: gates[index], virtual: virtual, look: look, hue: ProfileStore.shared.profile.door)
             if let view { visual.show(in: view) }
             return visual
         }
@@ -609,13 +617,13 @@ final class GhostTrial: ObservableObject {
 
     private func settle() {
         draft.stage = .ready
-        draft.message = crates.isEmpty ? "Aggiungi una cassa per comprare armi, o altri ingressi."
-            : "Tutto pronto. Libera lo spazio attorno a te e non correre."
+        draft.message = crates.isEmpty ? tr("Aggiungi una cassa per comprare armi, o altri ingressi.", "Add a crate to buy weapons, or more entrances.")
+            : tr("Tutto pronto. Libera lo spazio attorno a te e non correre.", "All set. Clear the space around you and don’t run.")
     }
 
     func placeCrate() {
         guard draft.stage == .crate, let spot = crateSpot(), let ray = centerRay() else {
-            draft.message = "Mira a un punto libero del pavimento, entro 4 metri."
+            draft.message = tr("Mira a un punto libero del pavimento, entro 4 metri.", "Aim at a clear spot on the floor, within 4 metres.")
             publish()
             return
         }
@@ -654,7 +662,7 @@ final class GhostTrial: ObservableObject {
         // Tutti gli ingressi sullo stesso pavimento, anche se la stima si affina nel frattempo.
         guard let floor = gates.first?.center.y ?? floor, let ray = centerRay(),
               let distance = world?.cameraSurface(origin: ray.origin, direction: ray.direction, length: virtual ? 12 : 5) else {
-            draft.message = "Nessuna superficie. Mira alla cornice o al muro accanto, non al vetro."
+            draft.message = tr("Nessuna superficie. Mira alla cornice o al muro accanto, non al vetro.", "No surface. Aim at the frame or the wall beside it, not the glass.")
             publish()
             return
         }
@@ -662,10 +670,10 @@ final class GhostTrial: ObservableObject {
         if draft.stage == .firstEdge {
             firstEdge = point
             draft.stage = .secondEdge
-            draft.message = "Ora mira allo stipite destro."
+            draft.message = tr("Ora mira allo stipite destro.", "Now aim at the right side of the frame.")
         } else if draft.stage == .secondEdge, let firstEdge {
             guard let gate = GhostGate(kind: gateKind, first: firstEdge, second: point, viewer: ray.origin, floor: floor) else {
-                draft.message = "Ingresso non valido: serve una larghezza tra 35 cm e 3,5 m. Segna di nuovo lo stipite destro."
+                draft.message = tr("Ingresso non valido: serve una larghezza tra 35 cm e 3,5 m. Segna di nuovo lo stipite destro.", "Not a valid entrance: it must be 35 cm to 3.5 m wide. Mark the right side again.")
                 publish()
                 return
             }
@@ -673,7 +681,7 @@ final class GhostTrial: ObservableObject {
             storeLayout()
             draft.stage = .editing
             select(gates.count - 1)
-            draft.message = "Regola l’altezza del vano, poi tocca Fatto."
+            draft.message = tr("Regola l’altezza del vano, poi tocca Fatto.", "Adjust the height of the opening, then tap Done.")
         }
         haptics.play(.slide)
         publish()
@@ -714,7 +722,7 @@ final class GhostTrial: ObservableObject {
         clearMatch()
         guard plan == nil || (!virtual && !draft.frozen) else { launch(); return }
         draft.stage = .preparing
-        draft.message = "Preparo la casa…"
+        draft.message = tr("Preparo la casa…", "Getting your home ready…")
         publish()
         Task { [weak self] in
             guard let self else { return }
@@ -722,7 +730,7 @@ final class GhostTrial: ObservableObject {
                 self.launch()
             } else if self.draft.stage == .preparing {
                 self.settle()
-                self.draft.message = "Mappa non ancora pronta: inquadra la stanza e riprova."
+                self.draft.message = tr("Mappa non ancora pronta: inquadra la stanza e riprova.", "Map not ready yet: point at the room and try again.")
                 self.publish()
             }
         }
@@ -736,7 +744,7 @@ final class GhostTrial: ObservableObject {
         let usable = connected()
         guard !usable.isEmpty else {
             settle()
-            draft.message = "Nessun ingresso è collegato a dove sei: amplia la mappa inquadrando pavimento e porte interne."
+            draft.message = tr("Nessun ingresso è collegato a dove sei: amplia la mappa inquadrando pavimento e porte interne.", "No entrance connects to where you are: expand the map by pointing at the floor and inside doors.")
             publish()
             return
         }
@@ -765,7 +773,7 @@ final class GhostTrial: ObservableObject {
             slot < GhostHorde.big ? try GhostVisual(cloth: resting[0], gate: gates[0])
                 : try GhostVisual(cloth: mini, gate: gates[0], scale: small)
         }) else {
-            draft.message = "Impossibile creare i fantasmi su questo dispositivo."
+            draft.message = tr("Impossibile creare i fantasmi su questo dispositivo.", "Can’t create the ghosts on this device.")
             publish()
             return
         }
@@ -781,6 +789,10 @@ final class GhostTrial: ObservableObject {
         screamVisual = ScreamVisual(view: view)
         throwVisual = ThrowVisual(view: view)
         self.match = match
+        banked = MatchTally()
+        draft.souls = 0
+        draft.record = false
+        oldRecord = ProfileStore.shared.profile.records[level.rawValue] ?? 0
         clothSteps = 0
         meter = FrameMeter()
         draft.report = ""
@@ -790,8 +802,8 @@ final class GhostTrial: ObservableObject {
         nextMoan = now + 0.4
         clock = SimulationClock()
         draft.stage = .playing
-        draft.message = usable.count == gates.count ? "Stanno arrivando…"
-            : "Stanno arrivando. Gli ingressi grigi restano chiusi: la mappa non li collega a dove sei."
+        draft.message = usable.count == gates.count ? tr("Stanno arrivando…", "They’re coming…")
+            : tr("Stanno arrivando. Gli ingressi grigi restano chiusi: la mappa non li collega a dove sei.", "They’re coming. Grey entrances stay shut: the map doesn’t connect them to you.")
         publish()
     }
 
@@ -809,7 +821,17 @@ final class GhostTrial: ObservableObject {
         return open.map { gates[$0] }
     }
 
+    /// Versa nel profilo quel che non c'e' ancora. A ogni ondata, e non solo alla fine: chi esce a meta' non perde niente.
+    private func bank(_ match: GhostMatch) {
+        guard match.tally != banked else { return }
+        let before = banked
+        draft.souls += ProfileStore.shared.change { $0.earn(match.tally, since: before, level: match.level, today: ProfileStore.today) }
+        banked = match.tally
+        draft.record = match.wave > max(1, oldRecord)
+    }
+
     private func clearMatch() {
+        if let match { bank(match) }
         rig.disconnect()
         effects.disconnect()
         for visual in visuals { visual.remove() }
@@ -896,7 +918,7 @@ final class GhostTrial: ObservableObject {
     func upgrade(_ kind: WeaponKind, with upgrade: WeaponUpgrade) {
         guard draft.panel == .shop, let outcome = match?.upgrade(kind, with: upgrade) else { return }
         if outcome == .bought {
-            draft.message = "\(upgrade.title(kind)) montato"
+            draft.message = tr("\(upgrade.title(kind)) montato", "\(upgrade.title(kind)) fitted")
             if match?.arsenal.current.kind == kind { showWeapon() } else { audio.play(.slide) }
         } else {
             haptics.play(.emptyClick)
@@ -905,13 +927,15 @@ final class GhostTrial: ObservableObject {
     }
 
     func buy(_ kind: WeaponKind, dropping: WeaponKind? = nil) {
-        guard draft.panel == .shop, let outcome = match?.buy(kind, dropping: dropping) else { return }
+        // Chi ce l'ha gia' prende solo le munizioni.
+        guard draft.panel == .shop, draft.owned.contains(kind) || ProfileStore.shared.profile.weapons.contains(kind),
+              let outcome = match?.buy(kind, dropping: dropping) else { return }
         switch outcome {
         case .bought:
-            draft.message = dropping.map { "\(kind.label) al posto di \($0.label)" } ?? "Comprata: \(kind.label)"
+            draft.message = dropping.map { tr("\(kind.label) al posto di \($0.label)", "\(kind.label) instead of \($0.label)") } ?? tr("Comprata: \(kind.label)", "Bought: \(kind.label)")
             showWeapon()
         case .refilled:
-            draft.message = "Munizioni al completo"
+            draft.message = tr("Munizioni al completo", "Ammo full")
             audio.play(.reload)
         case .tooExpensive, .full, .needsRoom:
             haptics.play(.emptyClick)
@@ -1044,7 +1068,7 @@ final class GhostTrial: ObservableObject {
             if draft.stage == .relocating {
                 searching += seconds
                 if searching > 20 {
-                    draft.message = "Non la riconosco ancora. Accendi la luce e vai dove avevi iniziato la mappa."
+                    draft.message = tr("Non la riconosco ancora. Accendi la luce e vai dove avevi iniziato la mappa.", "I don’t recognise it yet. Turn on the light and go where you started the map.")
                 }
             }
         }
@@ -1238,21 +1262,24 @@ final class GhostTrial: ObservableObject {
         case .waveStarted(let wave):
             let count = match.horde.rules.count
             let shut = draft.closed.count
-            draft.message = "Ondata \(wave): \(count) fantasmi"
-                + (shut == 0 ? "" : shut == 1 ? ". Un ingresso grigio: da lì non si arriva a te." : ". \(shut) ingressi grigi: da lì non si arriva a te.")
+            draft.message = tr("Ondata \(wave): \(count) fantasmi", "Wave \(wave): \(count) ghosts")
+                + (shut == 0 ? "" : shut == 1 ? tr(". Un ingresso grigio: da lì non si arriva a te.", ". One grey entrance: no way to you from there.")
+                    : tr(". \(shut) ingressi grigi: da lì non si arriva a te.", ". \(shut) grey entrances: no way to you from there."))
             haptics.play(.bonus)
         case .waveCleared(let wave, let bonus):
-            draft.message = crates.isEmpty ? "Ondata \(wave) superata: +\(bonus) €"
-                : "Ondata \(wave) superata: +\(bonus) €. Vai a una cassa."
+            draft.message = crates.isEmpty ? tr("Ondata \(wave) superata: +\(bonus) €", "Wave \(wave) cleared: +\(bonus) €")
+                : tr("Ondata \(wave) superata: +\(bonus) €. Vai a una cassa.", "Wave \(wave) cleared: +\(bonus) €. Go to a crate.")
             audio.play(.bonus)
+            bank(match)
         case .screamHit:
             guard draft.stage == .playing else { return }
             haptics.play(.enemy)
             draft.slapSequence += 1
-            if ProcessInfo.processInfo.systemUptime > redNotice { draft.message = "Urlo addosso! Spostati di lato quando parte l’onda." }
+            if ProcessInfo.processInfo.systemUptime > redNotice { draft.message = tr("Urlo addosso! Spostati di lato quando parte l’onda.", "The scream hit you! Sidestep when the wave starts.") }
         case .lost:
+            bank(match)
             finish()
-            draft.message = "Ti hanno preso all’ondata \(match.wave)"
+            draft.message = tr("Ti hanno preso all’ondata \(match.wave)", "They got you on wave \(match.wave)")
             rig.setVisible(false)
         case .blast(let place, let hits):
             audio.play(.explosion, at: place)
@@ -1273,17 +1300,18 @@ final class GhostTrial: ObservableObject {
             if match.wave == 1 && match.kills == 0 {
                 let health = match.horde.rules.tuning(.shroud).health
                 let shots = Int((health / WeaponKind.p9.configuration.damage).rounded(.up))
-                let words = ["Un colpo", "Due colpi", "Tre colpi", "Quattro colpi"][min(4, max(1, shots)) - 1]
-                draft.message = "\(words) l’uno. Se alza le braccia, fai un passo indietro."
+                let count = min(4, max(1, shots)) - 1
+                let words = tr(["Un colpo", "Due colpi", "Tre colpi", "Quattro colpi"][count], ["One shot", "Two shots", "Three shots", "Four shots"][count])
+                draft.message = tr("\(words) l’uno. Se alza le braccia, fai un passo indietro.", "\(words) each. If it raises its arms, step back.")
             }
         case .windup:
             audio.play(ghost.kind == .screamer || ghost.casting ? .ghostInhale : .ghostAttack, at: point)
             if ghost.casting && draft.stage == .playing {
-                draft.message = "Fantasma rosso! Lancia i fantasmini: guarda i cerchi a terra."
+                draft.message = tr("Fantasma rosso! Lancia i fantasmini: guarda i cerchi a terra.", "Red ghost! It throws little ones: watch the circles on the floor.")
                 redNotice = ProcessInfo.processInfo.systemUptime + 3
             }
             if ghost.kind == .screamer && draft.stage == .playing && ProcessInfo.processInfo.systemUptime > redNotice {
-                draft.message = "Urlatore! Spostati di lato o riparati dietro un mobile."
+                draft.message = tr("Urlatore! Spostati di lato o riparati dietro un mobile.", "Screamer! Sidestep or take cover behind furniture.")
             }
         case .scream:
             audio.play(.ghostScream, at: point)
@@ -1295,7 +1323,7 @@ final class GhostTrial: ObservableObject {
             haptics.play(.enemy)
             draft.slapSequence += 1
         case .missed:
-            if draft.stage == .playing { draft.message = "Schivata!" }
+            if draft.stage == .playing { draft.message = tr("Schivata!", "Dodged!") }
         case .gone, .lost:
             break
         }
@@ -1383,8 +1411,8 @@ final class GhostTrial: ObservableObject {
         // Aggiungendo stanze gli ingressi ci sono gia', e il messaggio pure.
         guard gates.isEmpty else { draft.canChoose = true; return }
         draft.canChoose = meshes >= 3 && floor.map { c.y - $0 > 0.7 } == true
-        draft.message = draft.canChoose ? "Stanza rilevata. Scegli l’ingresso, o continua nelle altre stanze con le porte interne aperte."
-            : "Inquadra lentamente il pavimento, le pareti e la porta."
+        draft.message = draft.canChoose ? tr("Stanza rilevata. Scegli l’ingresso, o continua nelle altre stanze con le porte interne aperte.", "Room found. Pick the entrance, or carry on into other rooms with inside doors open.")
+            : tr("Inquadra lentamente il pavimento, le pareti e la porta.", "Slowly point at the floor, the walls and the door.")
     }
 
     private func updateMarker(in view: ARView) {

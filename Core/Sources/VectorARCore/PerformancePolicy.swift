@@ -5,9 +5,9 @@ public enum GraphicsProfile: String, CaseIterable, Codable, Sendable, Identifiab
 
     public var label: String {
         switch self {
-        case .batterySaver: "Risparmio energetico"
-        case .balanced: "Bilanciato"
-        case .high: "Qualità elevata"
+        case .batterySaver: tr("Risparmio energetico", "Battery saver")
+        case .balanced: tr("Bilanciato", "Balanced")
+        case .high: tr("Qualità elevata", "High quality")
         }
     }
 }

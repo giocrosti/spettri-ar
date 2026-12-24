@@ -37,6 +37,8 @@ public struct GhostMatch: Sendable {
     public private(set) var health = SurvivorHealth()
     public private(set) var money: Int
     public private(set) var kills = 0
+    /// Quel che conta per anime, obiettivi e record.
+    public private(set) var tally = MatchTally()
     public var arsenal = Arsenal()
     /// Per le prove automatiche, che su una macchina lenta morirebbero prima di sparare.
     public var harmless = false
@@ -70,6 +72,7 @@ public struct GhostMatch: Sendable {
             countdown = max(0, countdown - dt)
             if countdown == 0 && !gates.isEmpty {
                 wave += 1
+                tally.wave = wave
                 horde = nextHorde()
                 phase = .fighting
                 events.append(.waveStarted(wave))
@@ -115,6 +118,7 @@ public struct GhostMatch: Sendable {
         if phase == .fighting && horde.finished {
             let bonus = 100 + 25 * wave
             money += bonus
+            tally.clear(wave)
             health.restore()
             phase = .pause
             countdown = interval
@@ -237,6 +241,7 @@ public struct GhostMatch: Sendable {
         if paid.insert(slot).inserted { money += kind == .mini ? 2 : 10 }
         if killed {
             kills += 1
+            tally.kill(kind, head: head)
             switch kind {
             case .shroud: money += 60 + (head ? 40 : 0)
             case .screamer: money += 85 + (head ? 40 : 0)

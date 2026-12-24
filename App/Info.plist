@@ -3,7 +3,12 @@
 <plist version="1.0">
 <dict>
     <key>CFBundleDevelopmentRegion</key>
-    <string>it</string>
+    <string>en</string>
+    <key>CFBundleLocalizations</key>
+    <array>
+        <string>it</string>
+        <string>en</string>
+    </array>
     <key>CFBundleDisplayName</key>
     <string>Spettri AR</string>
     <key>CFBundleExecutable</key>
@@ -24,12 +29,6 @@
     <string>Il giroscopio orienta la visuale nella stanza virtuale.</string>
     <key>NSCameraUsageDescription</key>
     <string>Spettri AR utilizza la fotocamera per ricostruire l'ambiente e visualizzare il gioco in realtà aumentata.</string>
-    <key>NSLocalNetworkUsageDescription</key>
-    <string>Spettri AR utilizza la rete locale per trovare e collegare i giocatori nelle partite multiplayer.</string>
-    <key>NSBonjourServices</key>
-    <array>
-        <string>_vector-ar._tcp</string>
-    </array>
     <key>UIApplicationSceneManifest</key>
     <dict>
         <key>UIApplicationSupportsMultipleScenes</key>

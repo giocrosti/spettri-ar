@@ -1,0 +1,3 @@
+"CFBundleDisplayName" = "Spettri AR";
+"NSCameraUsageDescription" = "Spettri AR usa la fotocamera per riconoscere la stanza e farci entrare i fantasmi.";
+"NSMotionUsageDescription" = "Il giroscopio orienta la visuale nella stanza virtuale.";

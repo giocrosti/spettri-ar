@@ -32,8 +32,9 @@ final class WeaponRig {
     private var reloadAmount: Float = 0
     private var motion = ReloadMotion(.p9, progress: nil)
     private var magazineDropped = false
-    private let rightHand = HandModel(left: false)
-    private let leftHand = HandModel(left: true)
+    // I guanti si scelgono nel menu: durante una partita non cambiano.
+    private let rightHand = HandModel(left: false, style: ProfileStore.shared.profile.glove)
+    private let leftHand = HandModel(left: true, style: ProfileStore.shared.profile.glove)
     private var wasReloading = false
     private var switchingAmount: Float = 0
     private var elapsed: Float = 0
@@ -90,10 +91,12 @@ final class WeaponRig {
     private func loadAsset(for candidate: WeaponModel) {
         assetTask = Task { @MainActor [weak self, weak candidate] in
             guard let candidate else { return }
+            let paint = ProfileStore.shared.profile.paint(candidate.kind)
             let asset = await WeaponModel.load(kind: candidate.kind)
+            if let asset { await WeaponSkin.apply(paint, to: asset, kind: candidate.kind) }
             guard !Task.isCancelled, let self, self.model === candidate else { return }
             guard let asset else { candidate.showFallback(); return }
-            if candidate.install(asset: asset) { self.applyPose() } else { candidate.showFallback() }
+            if candidate.install(asset: asset, paint: paint) { self.applyPose() } else { candidate.showFallback() }
         }
     }
 
@@ -437,7 +440,10 @@ private final class WeaponModel {
     func showFallback() { fallback.isEnabled = true }
 
     /// Prepara un'arma prima che serva: all'acquisto deve comparire subito.
-    static func preload(_ kind: WeaponKind) async { _ = await load(kind: kind) }
+    static func preload(_ kind: WeaponKind) async {
+        guard let asset = await load(kind: kind) else { return }
+        await WeaponSkin.apply(ProfileStore.shared.profile.paint(kind), to: asset, kind: kind)
+    }
 
     static func load(kind: WeaponKind) async -> Entity? {
         recent.removeAll { $0 == kind }
@@ -462,7 +468,7 @@ private final class WeaponModel {
         }
     }
 
-    func install(asset: Entity) -> Bool {
+    func install(asset: Entity, paint: WeaponPaint) -> Bool {
         guard asset.findEntity(named: "Body") != nil,
               let magazine = asset.findEntity(named: "Magazine"),
               let trigger = asset.findEntity(named: "Trigger"),
@@ -474,7 +480,7 @@ private final class WeaponModel {
         fallback.removeFromParent()
         #if targetEnvironment(simulator)
         asset.name = "weaponAsset"
-        SimulatorProjection.weapon = WeaponSilhouette(kind: kind, asset: asset)
+        SimulatorProjection.weapon = WeaponSilhouette(kind: kind, asset: asset, paint: paint)
         #endif
         // I pezzi sono tutti nel modello: restano solo quelli comprati.
         for (upgrade, name) in [(WeaponUpgrade.sight, "AddSight"), (.stock, "AddStock"),
@@ -640,7 +646,7 @@ private final class WeaponModel {
 final class WeaponSilhouette {
     private var parts: [(entity: Entity, points: [SIMD3<Float>], colors: [SIMD3<Float>])] = []
 
-    init?(kind: WeaponKind, asset: Entity) {
+    init?(kind: WeaponKind, asset: Entity, paint: WeaponPaint) {
         let name = kind.rawValue + "_simulator"
         guard let url = Bundle.main.url(forResource: name, withExtension: "bin", subdirectory: "Weapons")
                 ?? Bundle.main.url(forResource: name, withExtension: "bin"), let data = try? Data(contentsOf: url) else { return nil }
@@ -663,6 +669,13 @@ final class WeaponSilhouette {
                     }
                 }
                 offset += count * 48
+                if paint != .original, !label.hasPrefix("Add") {
+                    for face in colors.indices {
+                        let light = min(1, 0.45 + (colors[face].x + colors[face].y + colors[face].z) / 2)
+                        let place = points[face * 3] * 2.5
+                        colors[face] = paint.tone(place.z - place.z.rounded(.down), place.y - place.y.rounded(.down)) * light
+                    }
+                }
                 if let entity = asset.findEntity(named: label) { parts.append((entity, points, colors)) }
             }
         }

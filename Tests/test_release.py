@@ -72,9 +72,12 @@ class ProjectFilesTests(unittest.TestCase):
         with (ROOT / "App/Info.plist").open("rb") as source:
             info = plistlib.load(source)
         self.assertTrue(info["NSCameraUsageDescription"])
-        self.assertTrue(info["NSLocalNetworkUsageDescription"])
-        self.assertEqual(info["NSBonjourServices"], ["_vector-ar._tcp"])
-        self.assertEqual(info["CFBundleDevelopmentRegion"], "it")
+        # Un permesso chiesto e mai usato e' motivo di rifiuto nella revisione di Apple.
+        self.assertNotIn("NSLocalNetworkUsageDescription", info)
+        self.assertNotIn("NSBonjourServices", info)
+        # Inglese per chi non ha ne' italiano ne' inglese.
+        self.assertEqual(info["CFBundleDevelopmentRegion"], "en")
+        self.assertEqual(info["CFBundleLocalizations"], ["it", "en"])
 
     def test_app_icon_is_opaque_1024(self):
         folder = ROOT / "Resources/Assets.xcassets/AppIcon.appiconset"

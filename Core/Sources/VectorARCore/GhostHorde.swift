@@ -7,9 +7,9 @@ public enum GhostLevel: String, CaseIterable, Sendable {
 
     public var title: String {
         switch self {
-        case .normal: "Normale"
-        case .hard: "Difficile"
-        case .nightmare: "Incubo"
+        case .normal: tr("Normale", "Normal")
+        case .hard: tr("Difficile", "Hard")
+        case .nightmare: tr("Incubo", "Nightmare")
         }
     }
 }

@@ -87,7 +87,7 @@ struct MiniMap: View {
                 .padding(6)
                 .background(.black.opacity(0.55), in: RoundedRectangle(cornerRadius: 10))
                 .allowsHitTesting(false)
-                .accessibilityElement().accessibilityLabel("Mappa della casa")
+                .accessibilityElement().accessibilityLabel(tr("Mappa della casa", "House map"))
                 .accessibilityValue(spoken).accessibilityIdentifier("ghost.map")
         }
     }
@@ -95,7 +95,7 @@ struct MiniMap: View {
     private var spoken: String {
         let kinds = feed.marks.ghosts.map(\.kind)
         let red = kinds.filter { $0 == .crimson }.count, small = kinds.filter { $0 == .mini }.count
-        return "Fantasmi: \(kinds.count - red - small)" + (red > 0 ? ", rossi: \(red)" : "") + (small > 0 ? ", fantasmini: \(small)" : "")
+        return tr("Fantasmi: \(kinds.count - red - small)", "Ghosts: \(kinds.count - red - small)") + (red > 0 ? tr(", rossi: \(red)", ", red: \(red)") : "") + (small > 0 ? tr(", fantasmini: \(small)", ", small: \(small)") : "")
     }
 
     private func draw(_ context: GraphicsContext, _ box: CGSize) {

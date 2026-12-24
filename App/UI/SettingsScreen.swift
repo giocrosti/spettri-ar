@@ -1,39 +1,42 @@
 import SwiftUI
+import UIKit
 import VectorARCore
 
+/// Solo quel che cambia qualcosa contro i fantasmi: le opzioni dei droni qui non facevano niente.
 struct SettingsScreen: View {
     @ObservedObject private var preferences = GamePreferences.shared
+
     var body: some View {
         Form {
-            Section("Accessibilità") {
-                Toggle("Tocca la metà destra per sparare", isOn: $preferences.tapToFire)
-                Toggle("Ricarica automatica", isOn: $preferences.automaticReload)
-            Toggle("Comandi per mancini", isOn: $preferences.leftHanded)
-                Toggle("Indicatori danno droni", isOn: $preferences.damageIndicatorsEnabled)
-                Toggle("Riduci effetti", isOn: $preferences.reduceEffects)
-                Toggle("Feedback aptico", isOn: $preferences.hapticsEnabled)
+            #if SVILUPPO
+            Section {
+                NavigationLink { DevelopmentScreen() } label: { Label("Sviluppo", systemImage: "hammer.fill") }
+                    .accessibilityIdentifier("settings.development")
+            } footer: {
+                Text("Solo nelle versioni di prova: in quella per l’App Store non c’è.")
             }
-            Section("Audio") {
-                Toggle("Audio", isOn: $preferences.audioEnabled)
-                Toggle("Audio anche in modalità silenziosa", isOn: $preferences.audioInSilentMode)
-                Toggle("Audio spaziale", isOn: $preferences.spatialAudioEnabled)
-                LabeledContent("Volume effetti", value: "\(Int(preferences.effectsVolume * 100))%")
-                Slider(value: $preferences.effectsVolume, in: 0...1).accessibilityLabel("Volume effetti")
-                LabeledContent("Volume musica", value: "\(Int(preferences.ambientVolume * 100))%")
-                Slider(value: $preferences.ambientVolume, in: 0...1).accessibilityLabel("Volume musica")
-            }
-            DebugOptionsSection()
-            Section("Debug") {
-                NavigationLink("Taratura") { TuningPanel() }
-            }
-            Section("Grafica") {
-                Picker("Profilo", selection: $preferences.graphicsProfile) {
+            #endif
+            Section(tr("Gioco", "Game")) {
+                Toggle(tr("Ricarica automatica", "Automatic reload"), isOn: $preferences.automaticReload)
+                Toggle(tr("Riduci effetti", "Reduce effects"), isOn: $preferences.reduceEffects)
+                Toggle(tr("Vibrazione", "Vibration"), isOn: $preferences.hapticsEnabled)
+                Picker(tr("Grafica", "Graphics"), selection: $preferences.graphicsProfile) {
                     ForEach(GraphicsProfile.allCases) { profile in Text(profile.label).tag(profile) }
                 }
             }
-            Section {
-                NavigationLink("Crediti") { CreditsScreen() }.accessibilityIdentifier("settings.credits")
+            Section(tr("Audio", "Sound")) {
+                Toggle(tr("Audio", "Sound"), isOn: $preferences.audioEnabled)
+                Toggle(tr("Audio anche in modalità silenziosa", "Sound even in silent mode"), isOn: $preferences.audioInSilentMode)
+                Toggle(tr("Audio spaziale", "Spatial audio"), isOn: $preferences.spatialAudioEnabled)
+                LabeledContent(tr("Volume", "Volume"), value: "\(Int(preferences.effectsVolume * 100))%")
+                Slider(value: $preferences.effectsVolume, in: 0...1).accessibilityLabel(tr("Volume", "Volume"))
             }
-        }.navigationTitle("Impostazioni")
+            Section {
+                Button {
+                    if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
+                } label: { LabeledContent(tr("Lingua", "Language"), value: tr("Italiano", "English")) }
+                NavigationLink(tr("Crediti", "Credits")) { CreditsScreen() }.accessibilityIdentifier("settings.credits")
+            }
+        }.navigationTitle(tr("Impostazioni", "Settings"))
     }
 }

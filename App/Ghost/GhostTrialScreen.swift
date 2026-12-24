@@ -90,13 +90,13 @@ struct GhostTrialScreen: View {
             Button { dismiss() } label: {
                 Image(systemName: "xmark").font(.headline).frame(width: 44, height: 44)
                     .background(.black.opacity(0.6), in: Circle())
-            }.accessibilityLabel("Esci").accessibilityIdentifier("ghost.exit")
+            }.accessibilityLabel(tr("Esci", "Exit")).accessibilityIdentifier("ghost.exit")
             if state.stage == .playing {
-                corner("pause.fill", "Pausa", id: "ghost.pause") { trial.show(.paused) }
-                corner("backpack.fill", "Zaino", id: "ghost.backpack") { trial.show(.backpack) }
+                corner("pause.fill", tr("Pausa", "Pause"), id: "ghost.pause") { trial.show(.paused) }
+                corner("backpack.fill", tr("Zaino", "Backpack"), id: "ghost.backpack") { trial.show(.backpack) }
             }
             Spacer()
-            Text(state.tracking || state.stage == .relocating ? state.message : "Posizione persa. Muovi piano il telefono e inquadra la stanza.")
+            Text(state.tracking || state.stage == .relocating ? state.message : tr("Posizione persa. Muovi piano il telefono e inquadra la stanza.", "Tracking lost. Move the phone slowly and point it at the room."))
                 .font(.subheadline.weight(.semibold)).multilineTextAlignment(.center)
                 .padding(.horizontal, 14).padding(.vertical, 9)
                 .background(.black.opacity(0.6), in: RoundedRectangle(cornerRadius: 12))
@@ -105,18 +105,18 @@ struct GhostTrialScreen: View {
             VStack(alignment: .trailing, spacing: 4) {
                 HStack(spacing: 12) {
                     Label("\(state.money) €", systemImage: "banknote.fill").foregroundStyle(.yellow)
-                        .accessibilityElement(children: .ignore).accessibilityLabel("Soldi")
+                        .accessibilityElement(children: .ignore).accessibilityLabel(tr("Soldi", "Money"))
                         .accessibilityIdentifier("ghost.money").accessibilityValue("\(state.money)")
                     Label("\(state.health)", systemImage: "heart.fill")
                         .foregroundStyle(state.health <= 50 ? Color.red : Color.white)
                 }
                 HStack(spacing: 12) {
-                    Text(state.countdown == nil ? "Ondata \(state.wave) · restano \(state.remaining)" : "Ondata \(state.wave)")
+                    Text(state.countdown == nil ? tr("Ondata \(state.wave) · restano \(state.remaining)", "Wave \(state.wave) · \(state.remaining) left") : tr("Ondata \(state.wave)", "Wave \(state.wave)"))
                         .foregroundStyle(.white.opacity(0.85))
                         .accessibilityIdentifier("ghost.wave")
                     Label("\(state.kills)", systemImage: "scope").foregroundStyle(ice)
                         // Un elemento solo: icona e testo di Label erediterebbero entrambi l'identificatore.
-                        .accessibilityElement(children: .ignore).accessibilityLabel("Fantasmi eliminati")
+                        .accessibilityElement(children: .ignore).accessibilityLabel(tr("Fantasmi eliminati", "Ghosts banished"))
                         .accessibilityIdentifier("ghost.kills").accessibilityValue("\(state.kills)")
                 }.font(.subheadline.weight(.semibold).monospacedDigit())
             }
@@ -137,13 +137,13 @@ struct GhostTrialScreen: View {
         ZStack {
             Color.black.opacity(0.72).ignoresSafeArea()
             VStack(spacing: 16) {
-                Text("PAUSA").font(.system(size: 34, weight: .black, design: .serif))
-                Text("Ondata \(state.wave) · \(state.kills) fantasmi · \(state.money) €")
+                Text(tr("PAUSA", "PAUSED")).font(.system(size: 34, weight: .black, design: .serif))
+                Text(tr("Ondata \(state.wave) · \(state.kills) fantasmi · \(state.money) €", "Wave \(state.wave) · \(state.kills) ghosts · \(state.money) €"))
                     .font(.headline.monospacedDigit()).foregroundStyle(.white.opacity(0.8))
                 HStack(spacing: 14) {
-                    action("Riprendi", "play.fill", id: "pause.resume") { trial.closePanel() }
-                    action("Zaino", "backpack.fill", id: "pause.backpack", quiet: true) { trial.show(.backpack) }
-                    action("Esci", "xmark", id: "pause.exit", quiet: true) { dismiss() }
+                    action(tr("Riprendi", "Resume"), "play.fill", id: "pause.resume") { trial.closePanel() }
+                    action(tr("Zaino", "Backpack"), "backpack.fill", id: "pause.backpack", quiet: true) { trial.show(.backpack) }
+                    action(tr("Esci", "Exit"), "xmark", id: "pause.exit", quiet: true) { dismiss() }
                 }
             }
         }
@@ -154,7 +154,7 @@ struct GhostTrialScreen: View {
         case .unavailable:
             EmptyView()
         case .relocating:
-            action("Mappa da capo", "arrow.counterclockwise", id: "ghost.over", quiet: true) { trial.startOver() }
+            action(tr("Mappa da capo", "Map again"), "arrow.counterclockwise", id: "ghost.over", quiet: true) { trial.startOver() }
         case .preparing:
             ProgressView().controlSize(.large).tint(.white).padding(20).background(.black.opacity(0.6), in: Circle())
         case .scanning:
@@ -165,28 +165,28 @@ struct GhostTrialScreen: View {
                         .accessibilityIdentifier("ghost.area")
                 }
                 if state.gates > 0 {
-                    action("Mappa finita", "checkmark", id: "ghost.mapped") { trial.finishScan() }
+                    action(tr("Mappa finita", "Map done"), "checkmark", id: "ghost.mapped") { trial.finishScan() }
                 } else {
-                    action("Scegli l’ingresso", "door.left.hand.open", id: "ghost.choose") { trial.addGate() }
+                    action(tr("Scegli l’ingresso", "Pick the entrance"), "door.left.hand.open", id: "ghost.choose") { trial.addGate() }
                         .disabled(!state.canChoose).opacity(state.canChoose ? 1 : 0.45)
                 }
                 if trial.virtual {
-                    action("Usa stanza di prova", "sparkles", id: "ghost.sample") { trial.useSampleLayout() }
+                    action(tr("Usa stanza di prova", "Use the sample room"), "sparkles", id: "ghost.sample") { trial.useSampleLayout() }
                 }
             }
         case .firstEdge, .secondEdge:
             HStack(spacing: 14) {
-                Picker("Tipo di ingresso", selection: $trial.gateKind) {
-                    Text("Porta").tag(GhostGate.Kind.door)
-                    Text("Finestra").tag(GhostGate.Kind.window)
+                Picker(tr("Tipo di ingresso", "Entrance type"), selection: $trial.gateKind) {
+                    Text(tr("Porta", "Door")).tag(GhostGate.Kind.door)
+                    Text(tr("Finestra", "Window")).tag(GhostGate.Kind.window)
                 }.pickerStyle(.segmented).frame(width: 190)
-                action(state.stage == .firstEdge ? "Segna sinistro" : "Segna destro", "mappin", id: "ghost.mark") { trial.markEdge() }
-                action("Annulla", "xmark", id: "ghost.cancel", quiet: true) { trial.cancelPlacement() }
+                action(state.stage == .firstEdge ? tr("Segna sinistro", "Mark left") : tr("Segna destro", "Mark right"), "mappin", id: "ghost.mark") { trial.markEdge() }
+                action(tr("Annulla", "Cancel"), "xmark", id: "ghost.cancel", quiet: true) { trial.cancelPlacement() }
             }
         case .crate:
             HStack(spacing: 14) {
-                action("Posa la cassa", "shippingbox.fill", id: "ghost.place") { trial.placeCrate() }
-                action("Annulla", "xmark", id: "ghost.cancel", quiet: true) { trial.cancelPlacement() }
+                action(tr("Posa la cassa", "Place the crate"), "shippingbox.fill", id: "ghost.place") { trial.placeCrate() }
+                action(tr("Annulla", "Cancel"), "xmark", id: "ghost.cancel", quiet: true) { trial.cancelPlacement() }
             }
         case .editing:
             // A sinistra e stretto: al centro resta in vista il vano che si sta cambiando.
@@ -198,28 +198,28 @@ struct GhostTrialScreen: View {
                     .frame(width: 310, height: 250)
                     .padding(8).background(.black.opacity(0.6), in: RoundedRectangle(cornerRadius: 16))
                 Spacer()
-                action("Fatto", "checkmark", id: "ghost.done") { trial.finishEditing() }
+                action(tr("Fatto", "Done"), "checkmark", id: "ghost.done") { trial.finishEditing() }
             }
         case .ready:
-            VStack(spacing: 10) { setup; startRow("Inizia", id: "ghost.start") }
+            VStack(spacing: 10) { setup; startRow(tr("Inizia", "Start"), id: "ghost.start") }
         case .playing:
             VStack(alignment: .leading, spacing: 12) {
                 // Di lato: al centro coprirebbe chi si sta mirando.
                 VStack(alignment: .leading, spacing: 8) {
                     if let seconds = state.countdown {
-                        action("Ondata \(state.wave + 1) tra \(seconds) s", "forward.fill", id: "ghost.next", quiet: true) { trial.skipPause() }
+                        action(tr("Ondata \(state.wave + 1) tra \(seconds) s", "Wave \(state.wave + 1) in \(seconds) s"), "forward.fill", id: "ghost.next", quiet: true) { trial.skipPause() }
                     }
                     // La cassa sta sotto: il conto alla rovescia sparisce da solo, e se stesse li' il pulsante
                     // scivolerebbe via proprio mentre lo si tocca.
                     if state.nearCrate {
-                        action("Apri la cassa", "shippingbox.fill", id: "ghost.shop") { trial.openShop() }
+                        action(tr("Apri la cassa", "Open the crate"), "shippingbox.fill", id: "ghost.shop") { trial.openShop() }
                     }
                 }
                 HStack(alignment: .bottom) {
                     aimButton
-                    round("arrow.clockwise", "Ricarica", id: "ghost.reload") { trial.reload() }
+                    round("arrow.clockwise", tr("Ricarica", "Reload"), id: "ghost.reload") { trial.reload() }
                     if state.owned.count > 1 {
-                        round("arrow.left.arrow.right", "Cambia arma", id: "ghost.switch") { trial.switchWeapon() }
+                        round("arrow.left.arrow.right", tr("Cambia arma", "Switch weapon"), id: "ghost.switch") { trial.switchWeapon() }
                     }
                     Spacer()
                     ammunition
@@ -229,36 +229,47 @@ struct GhostTrialScreen: View {
             }
         case .lost:
             VStack(spacing: 10) {
+                HStack(spacing: 14) {
+                    if state.record { Label(tr("Nuovo record!", "New record!"), systemImage: "trophy.fill").foregroundStyle(.yellow) }
+                    Text(tr("Ondata \(state.wave) · \(state.kills) fantasmi", "Wave \(state.wave) · \(state.kills) ghosts"))
+                    HStack(spacing: 5) { Text("+"); SoulTag(amount: state.souls, size: 22) }
+                        .accessibilityElement(children: .ignore).accessibilityLabel(tr("Anime", "Souls"))
+                        .accessibilityValue("\(state.souls)").accessibilityIdentifier("ghost.souls")
+                }
+                .font(.title3.weight(.bold).monospacedDigit()).padding(.horizontal, 22).padding(.vertical, 12)
+                .background(.black.opacity(0.7), in: Capsule())
+                #if SVILUPPO
                 Text(state.report).font(.caption.monospacedDigit()).multilineTextAlignment(.center)
                     .padding(.horizontal, 12).padding(.vertical, 6)
                     .background(.black.opacity(0.6), in: Capsule()).accessibilityIdentifier("ghost.report")
+                #endif
                 setup
-                startRow("Riprova", id: "ghost.again")
+                startRow(tr("Riprova", "Try again"), id: "ghost.again")
             }
         }
     }
 
     private var setup: some View {
         HStack {
-            action("Ingresso \(state.gates)/\(GhostTrial.maxGates)", "plus", id: "ghost.gate", quiet: true) { trial.addGate() }
+            action(tr("Ingresso \(state.gates)/\(GhostTrial.maxGates)", "Entrance \(state.gates)/\(GhostTrial.maxGates)"), "plus", id: "ghost.gate", quiet: true) { trial.addGate() }
                 .disabled(state.gates >= GhostTrial.maxGates).opacity(state.gates < GhostTrial.maxGates ? 1 : 0.45)
-                .accessibilityLabel("Aggiungi ingresso")
-            action("Cassa \(state.crates)/\(GhostTrial.maxCrates)", "shippingbox", id: "ghost.crate", quiet: true) { trial.addCrate() }
+                .accessibilityLabel(tr("Aggiungi ingresso", "Add entrance"))
+            action(tr("Cassa \(state.crates)/\(GhostTrial.maxCrates)", "Crate \(state.crates)/\(GhostTrial.maxCrates)"), "shippingbox", id: "ghost.crate", quiet: true) { trial.addCrate() }
                 .disabled(state.crates >= GhostTrial.maxCrates).opacity(state.crates < GhostTrial.maxCrates ? 1 : 0.45)
-                .accessibilityLabel("Aggiungi cassa")
-            action("Modifica", "slider.horizontal.3", id: "ghost.edit", quiet: true) { trial.edit() }
-                .accessibilityLabel("Modifica ingressi e casse")
-            action("Azzera", "trash", id: "ghost.reset", quiet: true) { confirmReset = true }
+                .accessibilityLabel(tr("Aggiungi cassa", "Add crate"))
+            action(tr("Modifica", "Edit"), "slider.horizontal.3", id: "ghost.edit", quiet: true) { trial.edit() }
+                .accessibilityLabel(tr("Modifica ingressi e casse", "Edit entrances and crates"))
+            action(tr("Azzera", "Reset"), "trash", id: "ghost.reset", quiet: true) { confirmReset = true }
                 // Solo il cestino: con cinque scritte la fila non starebbe sullo schermo.
                 .labelStyle(.iconOnly)
             if state.frozen {
-                action("Amplia", "plus.viewfinder", id: "ghost.expand", quiet: true) { trial.expandMap() }
-                    .accessibilityLabel("Aggiungi stanze alla mappa")
+                action(tr("Amplia", "Expand"), "plus.viewfinder", id: "ghost.expand", quiet: true) { trial.expandMap() }
+                    .accessibilityLabel(tr("Aggiungi stanze alla mappa", "Add rooms to the map"))
             }
         }
-        .confirmationDialog("Togliere tutti gli ingressi e le casse?", isPresented: $confirmReset, titleVisibility: .visible) {
-            Button("Togli tutto", role: .destructive) { trial.resetLayout() }
-            Button("Annulla", role: .cancel) {}
+        .confirmationDialog(tr("Togliere tutti gli ingressi e le casse?", "Remove all entrances and crates?"), isPresented: $confirmReset, titleVisibility: .visible) {
+            Button(tr("Togli tutto", "Remove all"), role: .destructive) { trial.resetLayout() }
+            Button(tr("Annulla", "Cancel"), role: .cancel) {}
         }
     }
 
@@ -266,18 +277,18 @@ struct GhostTrialScreen: View {
         HStack {
             levelPicker
             if !trial.virtual && !state.houseSaved {
-                action("Salva mappa", "square.and.arrow.down", id: "ghost.save", quiet: true) {
+                action(tr("Salva mappa", "Save map"), "square.and.arrow.down", id: "ghost.save", quiet: true) {
                     if state.mapName == nil { askName() } else { confirmSave = true }
                 }
-                .confirmationDialog("Come salvo la mappa ampliata?", isPresented: $confirmSave, titleVisibility: .visible) {
-                    Button("Aggiorna “\(state.mapName ?? "")”") { trial.saveHouse() }
-                    Button("Salva come nuova") { askName() }
-                    Button("Annulla", role: .cancel) {}
+                .confirmationDialog(tr("Come salvo la mappa ampliata?", "How should I save the expanded map?"), isPresented: $confirmSave, titleVisibility: .visible) {
+                    Button(tr("Aggiorna “\(state.mapName ?? "")”", "Update “\(state.mapName ?? "")”")) { trial.saveHouse() }
+                    Button(tr("Salva come nuova", "Save as new")) { askName() }
+                    Button(tr("Annulla", "Cancel"), role: .cancel) {}
                 }
-                .alert("Nome della mappa", isPresented: $naming) {
-                    TextField("Nome", text: $name)
-                    Button("Annulla", role: .cancel) {}
-                    Button("Salva") { trial.saveHouse(as: name) }
+                .alert(tr("Nome della mappa", "Map name"), isPresented: $naming) {
+                    TextField(tr("Nome", "Name"), text: $name)
+                    Button(tr("Annulla", "Cancel"), role: .cancel) {}
+                    Button(tr("Salva", "Save")) { trial.saveHouse(as: name) }
                 }
             }
             action(title, "moon.stars.fill", id: id) { trial.start() }
@@ -293,7 +304,7 @@ struct GhostTrialScreen: View {
         VStack(spacing: 2) {
             Text(state.weapon.label).font(.caption.weight(.semibold)).foregroundStyle(ice)
                 .accessibilityIdentifier("ghost.weapon")
-            Text(state.reload > 0 ? "Ricarica…" : state.charge > 0 ? "Carica \(Int(state.charge * 100))%"
+            Text(state.reload > 0 ? tr("Ricarica…", "Reloading…") : state.charge > 0 ? tr("Carica \(Int(state.charge * 100))%", "Charge \(Int(state.charge * 100))%")
                 : "\(state.ammo) / \(state.reserve.map(String.init) ?? "∞")")
                 .font(.title3.weight(.bold).monospacedDigit())
                 .foregroundStyle(state.ammo == 0 && state.reserve == 0 ? Color.red : Color.white)
@@ -311,7 +322,7 @@ struct GhostTrialScreen: View {
 
     private var levelPicker: some View {
         Menu {
-            Picker("Difficoltà", selection: $trial.level) {
+            Picker(tr("Difficoltà", "Difficulty"), selection: $trial.level) {
                 ForEach(GhostLevel.allCases, id: \.self) { level in Text(level.title).tag(level) }
             }
         } label: {
@@ -319,7 +330,7 @@ struct GhostTrialScreen: View {
                 .padding(.horizontal, 18).padding(.vertical, 14)
                 .background(.black.opacity(0.6), in: Capsule())
         }
-        .accessibilityLabel("Difficoltà").accessibilityValue(trial.level.title)
+        .accessibilityLabel(tr("Difficoltà", "Difficulty")).accessibilityValue(trial.level.title)
         .accessibilityIdentifier("ghost.level")
     }
 
@@ -327,7 +338,7 @@ struct GhostTrialScreen: View {
     private var aimButton: some View {
         VStack(spacing: 3) {
             Image(systemName: "viewfinder").font(.system(size: 24, weight: .semibold))
-            Text("MIRA").font(.system(size: 11, weight: .heavy))
+            Text(tr("MIRA", "AIM")).font(.system(size: 11, weight: .heavy))
         }
         .frame(width: 80, height: 80)
         .background(.black.opacity(0.6), in: Circle())
@@ -347,8 +358,8 @@ struct GhostTrialScreen: View {
             })
         // A fine partita il pulsante sparisce sotto il dito, senza onEnded.
         .onDisappear { aimPress = nil }
-        .accessibilityElement().accessibilityLabel("Mira").accessibilityAddTraits(.isButton)
-        .accessibilityValue(state.aiming ? "attiva" : "spenta").accessibilityIdentifier("ghost.aim")
+        .accessibilityElement().accessibilityLabel(tr("Mira", "Aim")).accessibilityAddTraits(.isButton)
+        .accessibilityValue(state.aiming ? tr("attiva", "on") : tr("spenta", "off")).accessibilityIdentifier("ghost.aim")
         .accessibilityAction { trial.setAiming(!state.aiming) }
     }
 
@@ -362,7 +373,7 @@ struct GhostTrialScreen: View {
                 .onChanged { _ in if !firing { firing = true; trial.setTrigger(true) } }
                 .onEnded { _ in firing = false; trial.setTrigger(false) })
             .onDisappear { firing = false; trial.setTrigger(false) }
-            .accessibilityElement().accessibilityLabel("Spara").accessibilityAddTraits(.isButton)
+            .accessibilityElement().accessibilityLabel(tr("Spara", "Fire")).accessibilityAddTraits(.isButton)
             .accessibilityIdentifier("ghost.fire").accessibilityValue("\(state.ammo)")
             .accessibilityAction { trial.setTrigger(true); trial.setTrigger(false) }
     }
@@ -394,7 +405,7 @@ struct GhostTrialScreen: View {
                 }
             }.frame(width: box.size.width, height: box.size.height)
         }
-        .accessibilityElement().accessibilityLabel("Ottica").accessibilityIdentifier("ghost.scope")
+        .accessibilityElement().accessibilityLabel(tr("Ottica", "Scope")).accessibilityIdentifier("ghost.scope")
     }
 
     private var reticle: some View {
@@ -420,64 +431,5 @@ struct GhostTrialScreen: View {
         }
         .font(.system(size: 34, weight: .heavy)).foregroundStyle(ice).shadow(color: .black, radius: 3)
         .padding(.horizontal, 24).accessibilityHidden(true)
-    }
-}
-
-struct GhostHomeView: View {
-    @State private var maps: [HouseInfo] = []
-
-    var body: some View {
-        NavigationStack {
-            ZStack {
-                LinearGradient(colors: [Color(red: 0.07, green: 0.09, blue: 0.13), .black], startPoint: .top, endPoint: .bottom)
-                    .ignoresSafeArea()
-                // In orizzontale l'altezza e' poca: titolo a sinistra, scelte a destra, tutto senza scorrere.
-                HStack(alignment: .center, spacing: 36) {
-                    VStack(alignment: .leading, spacing: 14) {
-                        Text("SPETTRI AR").font(.system(size: 40, weight: .black, design: .serif))
-                            .lineLimit(1).minimumScaleFactor(0.7)
-                        Text("Resisti a più ondate che puoi").font(.title3).foregroundStyle(.secondary)
-                        Text("Mappa una stanza o tutta la casa, scegli porte e finestre da cui entreranno, posa le casse d’armi e resisti.")
-                            .foregroundStyle(.white.opacity(0.85))
-                        Label("Libera il pavimento e non correre: guardi lo schermo, non i mobili.",
-                              systemImage: "exclamationmark.triangle.fill")
-                            .font(.footnote).foregroundStyle(.orange)
-                    }.frame(maxWidth: .infinity, alignment: .leading)
-                    VStack(spacing: 10) {
-                        if let last = maps.first {
-                            NavigationLink { GhostTrialScreen(virtual: false, saved: last) } label: { row("Gioca: \(last.name)", "house.fill", main: true) }
-                                .accessibilityIdentifier("home.saved")
-                            NavigationLink { MapsScreen() } label: { row("Le mie mappe (\(maps.count))", "map.fill", main: false) }
-                                .accessibilityIdentifier("home.maps")
-                        }
-                        NavigationLink { GhostTrialScreen(virtual: false) } label: { row(maps.isEmpty ? "Gioca a casa tua" : "Nuova mappa", "arkit", main: maps.isEmpty) }
-                            .accessibilityIdentifier("home.play")
-                        NavigationLink { GhostTrialScreen(virtual: true) } label: { row("Stanza virtuale", "cube.transparent", main: false) }
-                            .accessibilityIdentifier("home.virtual")
-                        NavigationLink { SettingsScreen() } label: { row("Impostazioni", "slider.horizontal.3", main: false) }
-                            .accessibilityIdentifier("home.settings")
-                    }.frame(maxWidth: 360)
-                }.frame(maxWidth: 860).padding(24)
-            }.navigationBarHidden(true)
-            .onAppear {
-                #if DEBUG && targetEnvironment(simulator)
-                if maps.isEmpty, ProcessInfo.processInfo.arguments.contains("-SampleMaps") { HouseRecord.makeSamples() }
-                #endif
-                maps = HouseRecord.list()
-            }
-        }.preferredColorScheme(.dark)
-    }
-
-    private func row(_ title: String, _ icon: String, main: Bool) -> some View {
-        HStack(spacing: 14) {
-            Image(systemName: icon).font(.title3).frame(width: 30)
-            Text(title).font(.headline).lineLimit(1)
-            Spacer()
-            Image(systemName: "chevron.right").font(.caption)
-        }
-        .padding(.horizontal, 17).padding(.vertical, 13)
-        .foregroundStyle(main ? Color.black : Color.white)
-        .background(main ? Color(red: 0.72, green: 0.90, blue: 1) : Color.white.opacity(0.07),
-                    in: RoundedRectangle(cornerRadius: 14))
     }
 }

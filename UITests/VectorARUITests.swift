@@ -2,12 +2,12 @@ import XCTest
 
 final class VectorARUITests: XCTestCase {
     @MainActor
-    private func launch(_ arguments: [String] = []) -> XCUIApplication {
+    private func launch(_ arguments: [String] = [], language: String = "it") -> XCUIApplication {
         let app = XCUIApplication()
-        app.launchArguments += arguments
+        app.launchArguments += arguments + ["-AppleLanguages", "(\(language))", "-AppleLocale", language == "it" ? "it_IT" : "en_US"]
         app.launch()
         // I menu sono orizzontali da subito, anche col telefono in piedi.
-        XCTAssertTrue(app.buttons["home.play"].waitForExistence(timeout: 20))
+        XCTAssertTrue(app.buttons["home.start"].waitForExistence(timeout: 20))
         XCTAssertGreaterThan(app.frame.width, app.frame.height)
         return app
     }
@@ -23,6 +23,7 @@ final class VectorARUITests: XCTestCase {
     @MainActor
     func testCameraModeExplainsMissingLidar() {
         let app = launch()
+        app.buttons["home.start"].tap()
         let play = app.buttons["home.play"]
         XCTAssertTrue(play.waitForExistence(timeout: 20))
         play.tap()
@@ -40,6 +41,7 @@ final class VectorARUITests: XCTestCase {
     @MainActor
     func testTwoShotsStopTheGhost() {
         let app = launch(["-GhostTest", "-SingleGhost"])
+        app.buttons["home.start"].tap()
         let room = app.buttons["home.virtual"]
         XCTAssertTrue(room.waitForExistence(timeout: 20))
         room.tap()
@@ -72,7 +74,11 @@ final class VectorARUITests: XCTestCase {
     /// Ondata avanzata nella stanza di prova: cassa, arma automatica, urlatori.
     @MainActor
     func testShopAndScreamers() {
-        let app = launch(["-GhostTest", "-LateWave"])
+        let app = launch(["-GhostTest", "-LateWave", "-UnlockAll"])
+        let souls = app.buttons["souls"]
+        let before = Int(souls.value as? String ?? "") ?? -1
+        XCTAssertGreaterThanOrEqual(before, 0)
+        app.buttons["home.start"].tap()
         let room = app.buttons["home.virtual"]
         XCTAssertTrue(room.waitForExistence(timeout: 20))
         room.tap()
@@ -188,12 +194,17 @@ final class VectorARUITests: XCTestCase {
         // L'arma sale in mano in mezzo secondo: prima si fotograferebbe il passaggio.
         Thread.sleep(forTimeInterval: 0.9)
         capture("Cambio arma")
+        // Chi esce a meta' partita tiene le anime dei fantasmi gia' eliminati.
+        app.buttons["ghost.exit"].tap()
+        XCTAssertTrue(souls.waitForExistence(timeout: 20))
+        XCTAssertGreaterThan(Int(souls.value as? String ?? "") ?? 0, before)
     }
 
     /// Entra nella stanza virtuale e fa partire la partita.
     @MainActor
     private func play(_ arguments: [String]) -> XCUIApplication {
         let app = launch(["-GhostTest"] + arguments)
+        app.buttons["home.start"].tap()
         let room = app.buttons["home.virtual"]
         XCTAssertTrue(room.waitForExistence(timeout: 20))
         room.tap()
@@ -225,7 +236,7 @@ final class VectorARUITests: XCTestCase {
     /// Le armi grosse, una per volta: si comprano a gioco fermo e si guardano in mano.
     @MainActor
     func testNewWeaponsInHand() {
-        let app = play(["-Armory"])
+        let app = play(["-Armory", "-UnlockAll"])
         defer { XCUIDevice.shared.orientation = .portrait }
         let crate = app.buttons["ghost.shop"]
         XCTAssertTrue(crate.waitForExistence(timeout: 30))
@@ -263,7 +274,9 @@ final class VectorARUITests: XCTestCase {
     @MainActor
     func testEditGatesInTheRoom() {
         let app = launch(["-GhostTest"])
+        app.buttons["home.start"].tap()
         let room = app.buttons["home.virtual"]
+        XCTAssertTrue(room.waitForExistence(timeout: 20))
         room.tap()
         XCUIDevice.shared.orientation = .landscapeRight
         defer { XCUIDevice.shared.orientation = .portrait }
@@ -349,6 +362,123 @@ final class VectorARUITests: XCTestCase {
         XCTAssertTrue(app.buttons["map.0"].label.contains("estate"))
     }
 
+    /// Dalle anime all'arma sbloccata, dai colori alla partita: e tutto resta dopo aver chiuso l'app.
+    @MainActor
+    func testStoreAndStyle() {
+        var app = launch(["-FreshProfile"])
+        capture("Home")
+        let souls = app.descendants(matching: .any)["souls"]
+        func have(_ amount: String) {
+            let right = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", amount), object: souls)
+            XCTAssertEqual(XCTWaiter.wait(for: [right], timeout: 10), .completed, "\(amount), \(String(describing: souls.value))")
+        }
+        have("3000")
+        for id in ["home.start", "home.weapons", "home.style", "home.maps", "home.goals", "home.settings", "souls"] {
+            XCTAssertTrue(app.frame.contains(app.buttons[id].frame), id)
+        }
+
+        app.buttons["home.weapons"].tap()
+        let first = app.buttons["weapon.smg9"]
+        XCTAssertTrue(first.waitForExistence(timeout: 10))
+        capture("Armeria")
+        app.buttons["weapon.unlock"].tap()
+        XCTAssertTrue(app.buttons["unlock.no"].waitForExistence(timeout: 5))
+        capture("Sblocco, conferma")
+        app.buttons["unlock.no"].tap()
+        have("3000")
+        app.buttons["weapon.unlock"].tap()
+        app.buttons["unlock.yes"].tap()
+        have("2500")
+        XCTAssertEqual(first.value as? String, "sbloccata")
+        app.swipeInArmory(to: "weapon.vx6")
+        app.buttons["weapon.vx6"].tap()
+        capture("Armeria, minigun")
+        app.buttons["weapon.missing"].tap()
+        XCTAssertTrue(app.buttons["pack.1"].waitForExistence(timeout: 10))
+        capture("Anime")
+        app.buttons["pack.1"].tap()
+        have("4300")
+        capture("Anime comprate")
+        app.buttons["back"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["weapon.vx6"].waitForExistence(timeout: 10))
+        app.buttons["back"].firstMatch.tap()
+
+        XCTAssertTrue(app.buttons["home.style"].waitForExistence(timeout: 10))
+        app.buttons["home.style"].tap()
+        XCTAssertTrue(app.buttons["look.blood"].waitForExistence(timeout: 10))
+        app.buttons["look.forest"].tap()
+        capture("Stile, mimetica")
+        app.buttons["look.blood"].tap()
+        app.buttons["style.unlock"].tap()
+        app.buttons["unlock.yes"].tap()
+        have("3300")
+        XCTAssertEqual(app.buttons["look.blood"].value as? String, "in uso")
+        capture("Stile, armi")
+        app.buttons["style.gloves"].tap()
+        app.buttons["look.bones"].tap()
+        app.buttons["style.unlock"].tap()
+        app.buttons["unlock.yes"].tap()
+        have("1800")
+        capture("Stile, guanti")
+        app.buttons["style.doors"].tap()
+        app.buttons["look.spectral"].tap()
+        app.buttons["style.unlock"].tap()
+        app.buttons["unlock.yes"].tap()
+        have("1500")
+        capture("Stile, porte")
+        app.buttons["back"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["home.goals"].waitForExistence(timeout: 10))
+        app.buttons["home.goals"].tap()
+        XCTAssertTrue(app.buttons["goal.0"].waitForExistence(timeout: 10))
+        capture("Obiettivi")
+
+        // Un avvio normale rilegge tutto dal disco, e in partita si vedono arma, guanti e porte scelti.
+        app.terminate()
+        app = play(["-Armory"])
+        defer { XCUIDevice.shared.orientation = .portrait }
+        let crate = app.buttons["ghost.shop"]
+        XCTAssertTrue(crate.waitForExistence(timeout: 30))
+        Thread.sleep(forTimeInterval: 3)
+        capture("Pistola e guanti scelti")
+        crate.tap()
+        XCTAssertTrue(app.buttons["armory.smg9"].waitForExistence(timeout: 10))
+        app.swipeInArmory(to: "armory.vx6")
+        app.buttons["armory.vx6"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["shop.locked"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["shop.buy"].exists)
+        capture("Cassa, arma bloccata")
+    }
+
+    /// Le stesse schermate in inglese: niente deve restare in italiano o uscire dai bordi.
+    @MainActor
+    func testEnglish() {
+        let app = launch(["-FreshProfile", "-SampleMaps"], language: "en")
+        XCTAssertEqual(app.buttons["home.start"].label, "Play")
+        capture("EN Home")
+        app.buttons["home.start"].tap()
+        XCTAssertTrue(app.buttons["home.saved"].waitForExistence(timeout: 10))
+        capture("EN Dove giochi")
+        app.buttons["home.virtual"].tap()
+        let sample = app.buttons["ghost.sample"]
+        XCTAssertTrue(sample.waitForExistence(timeout: 20))
+        sample.tap()
+        XCTAssertTrue(app.buttons["ghost.start"].waitForExistence(timeout: 10))
+        capture("EN Preparazione")
+        app.buttons["ghost.exit"].tap()
+        app.buttons["back"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["home.weapons"].waitForExistence(timeout: 10))
+        app.buttons["home.weapons"].tap()
+        XCTAssertTrue(app.buttons["weapon.sg12"].waitForExistence(timeout: 10))
+        app.buttons["weapon.sg12"].tap()
+        XCTAssertEqual(app.buttons["weapon.sg12"].label, "SG-12 Pump shotgun")
+        capture("EN Armeria")
+        app.buttons["back"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["home.goals"].waitForExistence(timeout: 10))
+        app.buttons["home.goals"].tap()
+        XCTAssertTrue(app.buttons["goal.0"].waitForExistence(timeout: 10))
+        capture("EN Obiettivi")
+    }
+
     @MainActor
     func testSettings() {
         let app = launch()
@@ -358,6 +488,9 @@ final class VectorARUITests: XCTestCase {
         link.tap()
         XCTAssertTrue(app.navigationBars["Impostazioni"].waitForExistence(timeout: 5))
         capture("Impostazioni")
+        app.buttons["settings.development"].tap()
+        XCTAssertTrue(app.buttons["dev.give.500"].waitForExistence(timeout: 5))
+        capture("Sviluppo")
         XCTAssertGreaterThan(app.frame.width, app.frame.height)
     }
 }

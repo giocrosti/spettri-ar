@@ -95,10 +95,8 @@ final class SimulatorProjection: UIView {
         for sign in Self.signs {
             add(sign.points, UIColor(red: CGFloat(sign.color.x), green: CGFloat(sign.color.y), blue: CGFloat(sign.color.z), alpha: 1), 0)
         }
-        for group in Self.hands.map(\.projectedFaces) + [Self.extraFaces] {
-            for face in group { add(face.points, UIColor(white: CGFloat(face.light), alpha: 1), face.light == 0 ? 0.03 : 0) }
-        }
-        for face in Self.weapon?.projectedFaces ?? [] {
+        for face in Self.extraFaces { add(face.points, UIColor(white: CGFloat(face.light), alpha: 1), face.light == 0 ? 0.03 : 0) }
+        for face in Self.hands.flatMap(\.projectedFaces) + (Self.weapon?.projectedFaces ?? []) {
             add(face.points, UIColor(red: CGFloat(face.color.x), green: CGFloat(face.color.y), blue: CGFloat(face.color.z), alpha: 1), 0)
         }
         for face in faces.sorted(by: { $0.depth > $1.depth }) {

@@ -37,7 +37,9 @@ final class HandModel {
     private var vertices: [Vertex]
     private var shown: ReloadMotion.Hand?
 
-    init?(left: Bool) {
+    private let style: GloveStyle
+
+    init?(left: Bool, style: GloveStyle = .standard) {
         guard let source = Self.load() else { return nil }
         var indices = source.indices
         var shapes = source.shapes
@@ -50,12 +52,13 @@ final class HandModel {
         }
         self.indices = indices
         self.shapes = shapes
+        self.style = style
         parts = source.parts
         vertices = shapes[0]
 
         // Una mesh per materiale: i vertici di ogni parte sono contigui nel file.
         var sheets: [Sheet] = []
-        for (range, material) in zip(parts, Self.materials) {
+        for (range, material) in zip(parts, style.parts.map(Self.material)) {
             let slice = indices[range]
             guard let low = slice.min(), let high = slice.max() else { continue }
             let span = Int(low)..<(Int(high) + 1)
@@ -90,18 +93,13 @@ final class HandModel {
         return mesh
     }
 
-    /// Guanto, placche, manica, dettagli: l'ordine di `PARTS` in generate_hands.py.
-    private static let materials: [any Material] = {
-        func material(_ red: CGFloat, _ green: CGFloat, _ blue: CGFloat, _ roughness: Float, _ metallic: Float) -> any Material {
-            var result = PhysicallyBasedMaterial()
-            result.baseColor = .init(tint: UIColor(red: red, green: green, blue: blue, alpha: 1))
-            result.roughness = .init(floatLiteral: roughness)
-            result.metallic = .init(floatLiteral: metallic)
-            return result
-        }
-        return [material(0.256, 0.249, 0.244, 0.72, 0), material(0.36, 0.38, 0.40, 0.42, 0.35),
-                material(0.326, 0.367, 0.422, 0.92, 0), material(0.674, 0.828, 0.903, 0.45, 0)]
-    }()
+    private static func material(_ part: GloveStyle.Part) -> any Material {
+        var result = PhysicallyBasedMaterial()
+        result.baseColor = .init(tint: UIColor(part.color))
+        result.roughness = .init(floatLiteral: part.roughness)
+        result.metallic = .init(floatLiteral: part.metallic)
+        return result
+    }
 
     func show(_ hand: ReloadMotion.Hand) {
         guard shown?.from != hand.from || shown?.to != hand.to || shown?.blend != hand.blend else { return }
@@ -188,15 +186,15 @@ final class HandModel {
     }
 
     #if targetEnvironment(simulator)
-    var projectedFaces: [(points: [SIMD3<Float>], light: Float)] {
+    var projectedFaces: [(points: [SIMD3<Float>], color: SIMD3<Float>)] {
         guard entity.scene != nil, entity.isEnabledInHierarchy else { return [] }
         let pose = entity.transformMatrix(relativeTo: nil)
         let world = vertices.map { vertex -> SIMD3<Float> in
             let p = pose * SIMD4<Float>(vertex.position, 1)
             return [p.x, p.y, p.z]
         }
-        let tones: [Float] = [0.25, 0.38, 0.45, 0.85]
-        var faces: [(points: [SIMD3<Float>], light: Float)] = []
+        let tones = style.parts.map(\.color)
+        var faces: [(points: [SIMD3<Float>], color: SIMD3<Float>)] = []
         for (part, range) in parts.enumerated() {
             for index in stride(from: range.lowerBound, to: range.upperBound, by: 3) {
                 let points = (0..<3).map { world[Int(indices[index + $0])] }

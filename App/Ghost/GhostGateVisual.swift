@@ -3,7 +3,7 @@ import UIKit
 import VectorARCore
 import simd
 
-/// Cornice rosso scuro accesa attorno all'ingresso. Cio' che sta oltre la soglia lo taglia
+/// Cornice accesa attorno all'ingresso, del colore scelto nel menu. Cio' che sta oltre la soglia lo taglia
 /// GhostVisual: una maschera davanti al vano si aggirava guardando di lato.
 @MainActor
 final class GhostGateVisual {
@@ -11,7 +11,7 @@ final class GhostGateVisual {
 
     enum Look { case open, closed, chosen }
 
-    init(gate: GhostGate, virtual: Bool, look: Look) {
+    init(gate: GhostGate, virtual: Bool, look: Look, hue: DoorHue = .blood) {
         let height = gate.height
         let base = gate.bottom
         root.name = "ghostGate"
@@ -31,17 +31,14 @@ final class GhostGateVisual {
             root.addChild(panel)
         }
 
-        // Un rosso scuro da solo si perderebbe contro un muro in ombra: il filo al centro resta vivo e
+        func tint(_ strength: Float, white: Float = 0) -> UIColor {
+            UIColor(simd_min(hue.core * strength * (1 - white) + white, SIMD3(repeating: 1)))
+        }
+        // Un colore scuro da solo si perderebbe contro un muro in ombra: il filo al centro resta vivo e
         // l'alone sfuma attorno, a strati, perche' qui non c'e' nessun filtro che lo allarghi.
         let layers: [(half: Float, color: UIColor, opacity: Float)] = switch look {
-        case .open: [(0.070, UIColor(red: 0.45, green: 0, blue: 0.01, alpha: 1), 0.16),
-                     (0.040, UIColor(red: 0.55, green: 0, blue: 0.02, alpha: 1), 0.30),
-                     (0.020, UIColor(red: 0.52, green: 0, blue: 0.02, alpha: 1), 0.80),
-                     (0.005, UIColor(red: 0.80, green: 0.04, blue: 0.05, alpha: 1), 1)]
-        case .chosen: [(0.095, UIColor(red: 0.65, green: 0, blue: 0.02, alpha: 1), 0.26),
-                       (0.055, UIColor(red: 0.80, green: 0.02, blue: 0.03, alpha: 1), 0.50),
-                       (0.028, UIColor(red: 0.95, green: 0.08, blue: 0.06, alpha: 1), 0.90),
-                       (0.010, UIColor(red: 1, green: 0.80, blue: 0.70, alpha: 1), 1)]
+        case .open: [(0.070, tint(0.56), 0.16), (0.040, tint(0.68), 0.30), (0.020, tint(0.65), 0.80), (0.005, tint(1), 1)]
+        case .chosen: [(0.095, tint(0.8), 0.26), (0.055, tint(1), 0.50), (0.028, tint(1.18), 0.90), (0.010, tint(1, white: 0.75), 1)]
         case .closed: [(0.015, UIColor(white: 0.5, alpha: 1), 0.55)]
         }
         for (index, layer) in layers.enumerated() {

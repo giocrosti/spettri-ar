@@ -1,0 +1,3 @@
+"CFBundleDisplayName" = "Spettri AR";
+"NSCameraUsageDescription" = "Spettri AR uses the camera to recognise your room and bring the ghosts into it.";
+"NSMotionUsageDescription" = "The gyroscope turns your view in the virtual room.";
