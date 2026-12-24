@@ -5,6 +5,9 @@ import VectorARCore
 struct HomeScreen: View {
     @ObservedObject private var store = ProfileStore.shared
     @State private var maps = 0
+    #if DEBUG && targetEnvironment(simulator)
+    private static var sampled = false
+    #endif
 
     private var profile: PlayerProfile { store.profile }
 
@@ -21,7 +24,12 @@ struct HomeScreen: View {
             }
             .onAppear {
                 #if DEBUG && targetEnvironment(simulator)
-                if ProcessInfo.processInfo.arguments.contains("-SampleMaps"), HouseRecord.list().isEmpty { HouseRecord.makeSamples() }
+                // Una volta per avvio, e da capo: le prove girano sullo stesso telefono simulato, una dopo l'altra.
+                if ProcessInfo.processInfo.arguments.contains("-SampleMaps"), !Self.sampled {
+                    Self.sampled = true
+                    for map in HouseRecord.list() { try? HouseRecord.delete(map.id) }
+                    HouseRecord.makeSamples()
+                }
                 #endif
                 maps = HouseRecord.list().count
                 store.change { _ in }
@@ -32,10 +40,10 @@ struct HomeScreen: View {
 
     private var ghost: some View {
         // Piu' grande dello schermo: la stoffa esce dal bordo di sotto e non sembra un adesivo.
-        GhostFace().frame(width: 520, height: 520).offset(x: 58, y: 92)
+        GhostFace().frame(width: 520, height: 520).offset(x: 82, y: 92)
             .background {
                 RadialGradient(colors: [Theme.red.opacity(0.42), .clear], center: .center, startRadius: 30, endRadius: 330)
-                    .frame(width: 700, height: 700).offset(x: 90, y: 10)
+                    .frame(width: 700, height: 700).offset(x: 114, y: 10)
             }
             .allowsHitTesting(false)
     }
@@ -84,7 +92,7 @@ struct HomeScreen: View {
             Text(title).font(.headline).lineLimit(1).minimumScaleFactor(0.7)
         }
         .foregroundStyle(.white).frame(maxWidth: .infinity, minHeight: 72)
-        .background(Theme.red.opacity(0.72), in: RoundedRectangle(cornerRadius: 16)).contentShape(Rectangle())
+        .background(Theme.deepRed, in: RoundedRectangle(cornerRadius: 16)).contentShape(Rectangle())
     }
 
     private var goals: some View {

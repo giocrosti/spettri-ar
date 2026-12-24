@@ -236,7 +236,7 @@ final class VectorARUITests: XCTestCase {
     /// Le armi grosse, una per volta: si comprano a gioco fermo e si guardano in mano.
     @MainActor
     func testNewWeaponsInHand() {
-        let app = play(["-Armory", "-UnlockAll"])
+        let app = play(["-Armory", "-UnlockAll", "-PaintAll"])
         defer { XCUIDevice.shared.orientation = .portrait }
         let crate = app.buttons["ghost.shop"]
         XCTAssertTrue(crate.waitForExistence(timeout: 30))
@@ -256,7 +256,8 @@ final class VectorARUITests: XCTestCase {
             // Un tocco sullo schermo, non sull'elemento: appena sparita la domanda l'accessibilita' non lo ritrova.
             app.buttons["armory.close"].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
             XCTAssertTrue(crate.waitForExistence(timeout: 10))
-            Thread.sleep(forTimeInterval: 2)
+            // La vernice si calcola, e senza ottimizzazioni ci mette qualche secondo.
+            Thread.sleep(forTimeInterval: 6)
             capture("In mano: \(title)")
             app.descendants(matching: .any)["ghost.fire"].press(forDuration: 0.1)
             capture("Sparo: \(title)")
@@ -381,54 +382,54 @@ final class VectorARUITests: XCTestCase {
         let first = app.buttons["weapon.smg9"]
         XCTAssertTrue(first.waitForExistence(timeout: 10))
         capture("Armeria")
-        app.buttons["weapon.unlock"].tap()
+        app.press("weapon.unlock")
         XCTAssertTrue(app.buttons["unlock.no"].waitForExistence(timeout: 5))
         capture("Sblocco, conferma")
-        app.buttons["unlock.no"].tap()
+        app.press("unlock.no")
         have("3000")
-        app.buttons["weapon.unlock"].tap()
-        app.buttons["unlock.yes"].tap()
+        app.press("weapon.unlock")
+        app.press("unlock.yes")
         have("2500")
         XCTAssertEqual(first.value as? String, "sbloccata")
         app.swipeInArmory(to: "weapon.vx6")
-        app.buttons["weapon.vx6"].tap()
+        app.press("weapon.vx6")
         capture("Armeria, minigun")
-        app.buttons["weapon.missing"].tap()
+        app.press("weapon.missing")
         XCTAssertTrue(app.buttons["pack.1"].waitForExistence(timeout: 10))
         capture("Anime")
-        app.buttons["pack.1"].tap()
+        app.press("pack.1")
         have("4300")
         capture("Anime comprate")
-        app.buttons["back"].firstMatch.tap()
+        app.press("back")
         XCTAssertTrue(app.buttons["weapon.vx6"].waitForExistence(timeout: 10))
-        app.buttons["back"].firstMatch.tap()
+        app.press("back")
 
         XCTAssertTrue(app.buttons["home.style"].waitForExistence(timeout: 10))
-        app.buttons["home.style"].tap()
+        app.press("home.style")
         XCTAssertTrue(app.buttons["look.blood"].waitForExistence(timeout: 10))
-        app.buttons["look.forest"].tap()
+        app.press("look.forest")
         capture("Stile, mimetica")
-        app.buttons["look.blood"].tap()
-        app.buttons["style.unlock"].tap()
-        app.buttons["unlock.yes"].tap()
+        app.press("look.blood")
+        app.press("style.unlock")
+        app.press("unlock.yes")
         have("3300")
         XCTAssertEqual(app.buttons["look.blood"].value as? String, "in uso")
         capture("Stile, armi")
-        app.buttons["style.gloves"].tap()
-        app.buttons["look.bones"].tap()
-        app.buttons["style.unlock"].tap()
-        app.buttons["unlock.yes"].tap()
+        app.press("style.gloves")
+        app.press("look.bones")
+        app.press("style.unlock")
+        app.press("unlock.yes")
         have("1800")
         capture("Stile, guanti")
-        app.buttons["style.doors"].tap()
-        app.buttons["look.spectral"].tap()
-        app.buttons["style.unlock"].tap()
-        app.buttons["unlock.yes"].tap()
+        app.press("style.doors")
+        app.press("look.spectral")
+        app.press("style.unlock")
+        app.press("unlock.yes")
         have("1500")
         capture("Stile, porte")
-        app.buttons["back"].firstMatch.tap()
+        app.press("back")
         XCTAssertTrue(app.buttons["home.goals"].waitForExistence(timeout: 10))
-        app.buttons["home.goals"].tap()
+        app.press("home.goals")
         XCTAssertTrue(app.buttons["goal.0"].waitForExistence(timeout: 10))
         capture("Obiettivi")
 
@@ -443,7 +444,7 @@ final class VectorARUITests: XCTestCase {
         crate.tap()
         XCTAssertTrue(app.buttons["armory.smg9"].waitForExistence(timeout: 10))
         app.swipeInArmory(to: "armory.vx6")
-        app.buttons["armory.vx6"].tap()
+        app.press("armory.vx6")
         XCTAssertTrue(app.descendants(matching: .any)["shop.locked"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["shop.buy"].exists)
         capture("Cassa, arma bloccata")
@@ -496,6 +497,14 @@ final class VectorARUITests: XCTestCase {
 }
 
 private extension XCUIApplication {
+    /// Un tocco sullo schermo, non sull'elemento: appena chiusa una conferma l'accessibilita' a volte non lo ritrova.
+    @MainActor
+    func press(_ id: String) {
+        let button = buttons[id].firstMatch
+        XCTAssertTrue(button.waitForExistence(timeout: 10), id)
+        button.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+    }
+
     /// L'elenco delle armi scorre: si trascina finche' quella cercata non e' tutta sullo schermo.
     @MainActor
     func swipeInArmory(to id: String) {

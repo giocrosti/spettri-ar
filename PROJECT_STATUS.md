@@ -1,4 +1,4 @@
-# SPETTRI AR 0.10.0
+# SPETTRI AR 0.11.0
 
 Copia separata di VECTOR AR (da `f7de77c`), repository `giocrosti/spettri-ar`. Bundle `it.spettriar.game`: si installa accanto all'originale. Target e scheme si chiamano ancora `VectorAR`.
 
@@ -13,6 +13,18 @@ Scansione di una stanza o della casa intera, piu' mappe salvate con nome, pianta
 - `Core/.../HouseMesh.swift`, `FloorPlan.swift`, `HouseRoutes.swift`: mesh della casa a tessere, pianta, strade verso il giocatore. `App/House`: elenco delle mappe (`Mappe/<id>`, la casa della 0.9.0 si sposta da sola), editor di ingressi e casse, occlusione. I fantasmi lontani e non visti seguono la strada piu' breve; in vista valgono le regole complete.
 - Armi: modelli CC BY 4.0 (`Resources/LICENZE.md`, crediti in Impostazioni). `Scripts/build_weapons.py` (dentro Blender) li gira, li divide e aggiunge i pezzi; `pack_weapons.py` toglie i marchi e scrive gli USDZ; `draw_weapons.py` (Blender) disegna il negozio. Gli originali stanno in `Build/armi`, fuori da git. `generate_hands.py`: mani e loro posto sulle armi.
 - `App/Ghost`: resa, ingressi, casse, onde, partita, schermate, misure di fluidita'.
+
+## Negozio e menu (0.11.0)
+
+- `Core/.../PlayerProfile.swift`: anime, sblocchi, record, obiettivi del giorno, ricevute gia' accreditate. `Catalog.swift`: prezzi, vernici, guanti, colori delle porte, pacchetti. Le anime si versano a ogni ondata, alla fine e uscendo. Il profilo sta in `Application Support/profilo.json`.
+- Prezzi in anime (56 fantasmi e ondata 6 a Difficile ne danno circa 100): SMG-9 500, SG-12 900, AK-762 1.500, MG-5 2.500, SR-8 3.500, LX-1 5.000, GL-40 7.000, LX-C 10.000, TZ-9 15.000, VX-6 25.000. Gratis P9, M45, PDW-57, AR-556. Una partita resta in euro.
+- `App/Home`, `App/Store`: menu, scelta partita, armeria, stile, anime, obiettivi. `WeaponSkin.swift` vernicia il modello con `Resources/WeaponPaint` (`Scripts/paint_maps.py`); le immagini del negozio (`Resources/StoreArt`) escono da `Scripts/draw_store.py` e dai file Blender in `Art/negozio`.
+- Lingue: `tr("italiano", "inglese")` accanto nel codice, scelta da iOS; inglese per chi non ha ne' l'uno ne' l'altro.
+- `SVILUPPO` in `project.yml`: acquisti finti, sezione Sviluppo, misure a fine partita. Senza, `SoulStore` usa StoreKit 2: mai provato, servono account Apple e prodotti `it.spettriar.game.anime500/1800/4000/10000`.
+
+## Prima dell'App Store
+
+Account sviluppatore, nome definitivo, prodotti in App Store Connect e prova in sandbox, `SVILUPPO` tolto da Release, informativa sulla privacy, schermate per la scheda, icona definitiva.
 
 ## Verifiche
 

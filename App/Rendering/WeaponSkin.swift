@@ -27,6 +27,8 @@ enum WeaponSkin {
             guard let texture = await texture(paint, "\(kind.rawValue)_Skin\(skin)") else { continue }
             painted += cover(asset, suffix: "_Skin\(skin)", paint: paint, texture: texture)
         }
+        // Nel simulatore i modelli si caricano ma non si disegnano: una vernice a vuoto si scopre solo cosi'.
+        assert(painted > 0, "Vernice senza parti: \(kind.rawValue)")
         if painted == 0 { logger.error("No painted part: \(kind.rawValue, privacy: .public)") }
     }
 

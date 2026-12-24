@@ -32,11 +32,12 @@ struct SettingsScreen: View {
                 Slider(value: $preferences.effectsVolume, in: 0...1).accessibilityLabel(tr("Volume", "Volume"))
             }
             Section {
+                // Il rosso degli interruttori qui sembrerebbe un avviso.
                 Button {
                     if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
-                } label: { LabeledContent(tr("Lingua", "Language"), value: tr("Italiano", "English")) }
+                } label: { LabeledContent(tr("Lingua", "Language"), value: tr("Italiano", "English")) }.tint(.primary)
                 NavigationLink(tr("Crediti", "Credits")) { CreditsScreen() }.accessibilityIdentifier("settings.credits")
             }
-        }.navigationTitle(tr("Impostazioni", "Settings"))
+        }.tint(Theme.red).navigationTitle(tr("Impostazioni", "Settings"))
     }
 }

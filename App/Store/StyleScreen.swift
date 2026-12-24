@@ -50,6 +50,8 @@ struct StyleScreen: View {
                     }.frame(width: 372)
                 }
             }.accessibilityHidden(asking)
+        }
+        .overlay {
             if asking {
                 SoulConfirmation(question: tr("Sbloccare “\(look.title)”?", "Unlock “\(look.title)”?"), price: look.price, souls: profile.souls,
                                  no: { asking = false }, yes: unlock)
@@ -90,12 +92,12 @@ struct StyleScreen: View {
                         .accessibilityIdentifier("style.weapon")
                     arrow("chevron.right", tr("Arma successiva", "Next weapon"), id: "style.next") { turn(1) }
                 }
-                WeaponArt(kind: weapon, paint: paint).frame(maxWidth: .infinity, maxHeight: .infinity)
+                WeaponArt(kind: weapon, paint: paint).frame(maxWidth: .infinity, maxHeight: .infinity).artStage(190)
                 Text(look.title).font(.subheadline.weight(.semibold)).foregroundStyle(.white.opacity(0.8))
             }.padding(14)
         case .gloves:
             VStack(spacing: 6) {
-                GloveArt(style: glove).frame(maxWidth: .infinity, maxHeight: .infinity)
+                GloveArt(style: glove).frame(maxWidth: .infinity, maxHeight: .infinity).artStage(190)
                 Text(look.title).font(.headline)
             }.padding(14)
         case .doors:
@@ -154,7 +156,7 @@ struct StyleScreen: View {
                         perform: @escaping () -> Void, @ViewBuilder art: () -> some View) -> some View {
         Button(action: perform) {
             VStack(spacing: 4) {
-                art().frame(height: 46).frame(maxWidth: .infinity)
+                art().frame(height: 46).frame(maxWidth: .infinity).artStage(58)
                 Text(title).font(.caption.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.65)
                 if worn { Image(systemName: "checkmark.circle.fill").font(.subheadline).foregroundStyle(Theme.soul).frame(height: 18) }
                 else if mine { Text(tr("Tuo", "Owned")).font(.caption).foregroundStyle(.white.opacity(0.65)).frame(height: 18) }

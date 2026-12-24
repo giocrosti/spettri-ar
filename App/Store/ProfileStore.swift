@@ -28,6 +28,9 @@ final class ProfileStore: ObservableObject {
             profile.give(3_000)
         }
         if arguments.contains("-UnlockAll") { profile.unlockEverything() }
+        if arguments.contains("-PaintAll") {
+            for (index, kind) in WeaponKind.allCases.enumerated() { profile.use(WeaponPaint.allCases[1 + index % 8], on: kind) }
+        }
         #endif
         profile.refresh(today: Self.today)
     }

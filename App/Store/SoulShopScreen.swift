@@ -30,7 +30,7 @@ struct SoulShopScreen: View {
                 // Un fantasmino in piu' a ogni pacchetto: si vede quale e' il grande prima di leggere.
                 ZStack {
                     ForEach(0...index, id: \.self) { step in
-                        SoulIcon(size: 44).offset(x: (CGFloat(step) - CGFloat(index) / 2) * 24, y: step % 2 == 0 ? 0 : -9)
+                        SoulIcon(size: 36).offset(x: (CGFloat(step) - CGFloat(index) / 2) * 33, y: step % 2 == 0 ? 4 : -7)
                     }
                 }.frame(maxHeight: .infinity)
                 Text(pack.souls.grouped).font(.system(size: 30, weight: .heavy).monospacedDigit()).lineLimit(1).minimumScaleFactor(0.7)

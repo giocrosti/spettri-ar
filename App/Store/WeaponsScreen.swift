@@ -23,6 +23,8 @@ struct WeaponsScreen: View {
                     detail
                 }
             }.accessibilityHidden(asking)
+        }
+        .overlay {
             if asking {
                 SoulConfirmation(question: tr("Sbloccare \(kind.label)?", "Unlock \(kind.label)?"), price: SoulPrice.unlock(kind), souls: profile.souls,
                                  no: { asking = false }, yes: unlock)
@@ -48,7 +50,7 @@ struct WeaponsScreen: View {
         let open = profile.weapons.contains(item)
         return Button { chosen = item } label: {
             HStack(spacing: 10) {
-                WeaponArt(kind: item, paint: profile.paint(item)).frame(width: 108, height: 54).opacity(open ? 1 : 0.55)
+                WeaponArt(kind: item, paint: profile.paint(item)).frame(width: 104, height: 54).opacity(open ? 1 : 0.6).artStage(60)
                 VStack(alignment: .leading, spacing: 4) {
                     Text(item.label).font(.subheadline.weight(.bold)).lineLimit(2).minimumScaleFactor(0.75).multilineTextAlignment(.leading)
                     if open { Label(tr("Sbloccata", "Unlocked"), systemImage: "checkmark").font(.caption.weight(.semibold)).foregroundStyle(Theme.soul) }
@@ -70,9 +72,9 @@ struct WeaponsScreen: View {
             HStack(alignment: .center, spacing: 16) {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(kind.label).font(.title2.weight(.heavy)).lineLimit(1).minimumScaleFactor(0.6)
-                    WeaponArt(kind: kind, paint: profile.paint(kind)).frame(maxWidth: .infinity, maxHeight: .infinity)
+                    WeaponArt(kind: kind, paint: profile.paint(kind)).frame(maxWidth: .infinity, maxHeight: .infinity).artStage(170)
                 }
-                VStack(spacing: 9) { ForEach(WeaponTrait.sheet(kind)) { trait in line(trait) } }.frame(width: 205)
+                VStack(spacing: 9) { ForEach(WeaponTrait.sheet(kind)) { trait in line(trait) } }.frame(width: 180)
             }
             .padding(16).background(Theme.panel, in: RoundedRectangle(cornerRadius: 18))
             Text(open ? tr("La trovi nelle casse a \(GhostShop.price(kind).grouped) €, i soldi della partita.", "Find it in crates for €\(GhostShop.price(kind).grouped) of match money.")

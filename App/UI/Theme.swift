@@ -8,6 +8,8 @@ enum Theme {
     static let night = Color(red: 0.039, green: 0.047, blue: 0.063)
     static let panel = Color(red: 0.095, green: 0.105, blue: 0.130)
     static let red = Color(red: 0.56, green: 0.05, blue: 0.075)
+    /// Lo stesso rosso per le cose che vengono dopo: pieno, o dietro si vedrebbe la stoffa.
+    static let deepRed = Color(red: 0.36, green: 0.04, blue: 0.06)
     static let bone = Color(red: 0.93, green: 0.91, blue: 0.86)
     static let soul = Color(red: 0.42, green: 0.95, blue: 0.55)
 
@@ -74,6 +76,16 @@ struct WeaponArt: View {
 
     @ViewBuilder private func picture(_ name: String) -> some View {
         if let image = ArtShelf.image(name) { Image(uiImage: image).resizable().scaledToFit() }
+    }
+}
+
+extension View {
+    /// Un chiarore dietro alle immagini: armi e guanti neri sul fondo nero non si vedrebbero.
+    func artStage(_ radius: CGFloat) -> some View {
+        background {
+            RadialGradient(colors: [.white.opacity(0.24), .white.opacity(0.03)], center: .center, startRadius: 0, endRadius: radius)
+                .clipShape(RoundedRectangle(cornerRadius: 10))
+        }
     }
 }
 
