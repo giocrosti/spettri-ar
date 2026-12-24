@@ -51,7 +51,7 @@ public enum WeaponPaint: String, CaseIterable, Codable, Sendable, Identifiable {
     public var title: String {
         switch self {
         case .original: tr("Originale", "Original")
-        case .black: tr("Nero opaco", "Matte black")
+        case .black: tr("Carbonio", "Carbon fiber")
         case .sand: tr("Sabbia", "Desert sand")
         case .forest: tr("Mimetico bosco", "Forest camo")
         case .snow: tr("Mimetico neve", "Snow camo")
@@ -76,67 +76,18 @@ public enum WeaponPaint: String, CaseIterable, Codable, Sendable, Identifiable {
         }
     }
 
-    /// Una tinta sola, o le tre della mimetica.
-    public var tones: [SIMD3<Float>] {
+    /// Ruvidita' e metallo dei soli pezzi verniciati, e quanto brillano al buio. Come FINISH in Scripts/paint_maps.py.
+    public var finish: (roughness: Float, metallic: Float, glow: Float) {
         switch self {
-        case .original: []
-        case .black: [[0.19, 0.19, 0.21]]
-        case .sand: [[0.70, 0.58, 0.40]]
-        case .forest: [[0.30, 0.33, 0.20], [0.15, 0.19, 0.11], [0.42, 0.32, 0.20]]
-        case .snow: [[0.90, 0.92, 0.94], [0.60, 0.65, 0.70], [0.33, 0.37, 0.42]]
-        case .blood: [[0.62, 0.03, 0.05]]
-        case .gold: [[1, 0.72, 0.25]]
-        case .phosphor: [[0.45, 1, 0.35]]
-        case .ecto: [[0.46, 0.18, 0.82]]
+        case .original: (0.5, 0, 0)
+        case .black: (0.40, 0.30, 0)
+        case .sand, .forest: (0.74, 0, 0)
+        case .snow: (0.68, 0, 0)
+        case .blood: (0.30, 0.10, 0)
+        case .ecto: (0.18, 0.25, 0)
+        case .phosphor: (0.44, 0.10, 1.4)
+        case .gold: (0.26, 1, 0)
         }
-    }
-
-    public var metallic: Float {
-        switch self {
-        case .gold: 0.85
-        case .blood, .ecto: 0.35
-        default: 0
-        }
-    }
-
-    public var roughness: Float {
-        switch self {
-        case .gold: 0.25
-        case .blood, .ecto: 0.35
-        case .phosphor: 0.4
-        case .black: 0.55
-        default: 0.72
-        }
-    }
-
-    /// Quanto brilla al buio.
-    public var glow: Float { self == .phosphor ? 0.35 : 0 }
-
-    /// Il colore in un punto del disegno, da zero a uno. La mimetica si ripete senza giunte.
-    public func tone(_ u: Float, _ v: Float) -> SIMD3<Float> {
-        let tones = self.tones
-        guard tones.count == 3 else { return tones.first ?? [1, 1, 1] }
-        if 0.7 * Self.noise(u, v, 16, 3) + 0.3 * Self.noise(u, v, 38, 4) > 0.62 { return tones[2] }
-        if 0.7 * Self.noise(u, v, 14, 1) + 0.3 * Self.noise(u, v, 34, 2) > 0.56 { return tones[1] }
-        return tones[0]
-    }
-
-    private static func noise(_ u: Float, _ v: Float, _ cells: Int, _ seed: UInt32) -> Float {
-        let x = u * Float(cells), y = v * Float(cells)
-        let i = Int(x.rounded(.down)), j = Int(y.rounded(.down))
-        var f = x - Float(i), g = y - Float(j)
-        f = f * f * (3 - 2 * f)
-        g = g * g * (3 - 2 * g)
-        func hash(_ a: Int, _ b: Int) -> Float {
-            let p = UInt32(((a % cells) + cells) % cells), q = UInt32(((b % cells) + cells) % cells)
-            var n = p &* 374_761_393 &+ q &* 668_265_263 &+ seed &* 2_246_822_519
-            n = (n ^ (n >> 13)) &* 1_274_126_177
-            n ^= n >> 16
-            return Float(n & 0xffff) / 65_535
-        }
-        let low = hash(i, j) * (1 - f) + hash(i + 1, j) * f
-        let high = hash(i, j + 1) * (1 - f) + hash(i + 1, j + 1) * f
-        return low * (1 - g) + high * g
     }
 }
 

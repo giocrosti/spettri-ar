@@ -650,6 +650,7 @@ final class WeaponSilhouette {
         let name = kind.rawValue + "_simulator"
         guard let url = Bundle.main.url(forResource: name, withExtension: "bin", subdirectory: "Weapons")
                 ?? Bundle.main.url(forResource: name, withExtension: "bin"), let data = try? Data(contentsOf: url) else { return nil }
+        let film = WeaponSkin.file("pattern_\(paint.rawValue)", "jpg").flatMap { PaintFilm($0, width: 256) }
         data.withUnsafeBytes { raw in
             var offset = 0
             while offset + 20 <= raw.count {
@@ -669,12 +670,13 @@ final class WeaponSilhouette {
                     }
                 }
                 offset += count * 48
-                if paint != .original, !label.hasPrefix("Add") {
-                    for face in colors.indices {
-                        let light = min(1, 0.45 + (colors[face].x + colors[face].y + colors[face].z) / 2)
-                        let place = points[face * 3] * 2.5
-                        colors[face] = paint.tone(place.z - place.z.rounded(.down), place.y - place.y.rounded(.down)) * light
-                    }
+                // Le facce verniciabili hanno il rosso alzato di 8 da paint_maps.py.
+                for face in colors.indices where colors[face].x >= 8 {
+                    colors[face].x -= 8
+                    guard let film else { continue }
+                    let light = min(1.4, 0.6 + (colors[face].x + colors[face].y + colors[face].z) / 2)
+                    let place = points[face * 3] / 0.56
+                    colors[face] = simd_min(film.tone(place.z, (abs(place.x) - place.y) * 2) * light, SIMD3(repeating: 1))
                 }
                 if let entity = asset.findEntity(named: label) { parts.append((entity, points, colors)) }
             }

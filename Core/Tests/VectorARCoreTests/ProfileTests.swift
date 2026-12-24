@@ -130,14 +130,7 @@ final class ProfileTests: XCTestCase {
         XCTAssertEqual(damaged.paint(.sg12), .gold)
     }
 
-    func testCamouflageRepeatsWithoutSeamsAndUsesEveryTone() {
-        for paint in [WeaponPaint.forest, .snow] {
-            var used: Set<Float> = []
-            for step in 0..<4_096 { used.insert(paint.tone(Float(step % 64) / 64, Float(step / 64) / 64).x) }
-            XCTAssertEqual(used.count, 3)
-            for step in 0..<50 { XCTAssertEqual(paint.tone(0, Float(step) / 50), paint.tone(1, Float(step) / 50)) }
-        }
-        for paint in WeaponPaint.allCases where paint != .original { XCTAssertFalse(paint.tones.isEmpty) }
+    func testGlovesHaveEveryPart() {
         for style in GloveStyle.allCases { XCTAssertEqual(style.parts.count, 4) }
     }
 

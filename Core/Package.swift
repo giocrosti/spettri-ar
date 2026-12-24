@@ -9,6 +9,6 @@ let package = Package(
     ],
     targets: [
         .target(name: "VectorARCore"),
-        .testTarget(name: "VectorARCoreTests", dependencies: ["VectorARCore"])
+        .testTarget(name: "VectorARCoreTests", dependencies: ["VectorARCore"], exclude: ["Vernici"])
     ]
 )

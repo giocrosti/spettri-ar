@@ -76,9 +76,9 @@ struct HomeScreen: View {
                 .background(Theme.red, in: RoundedRectangle(cornerRadius: 20)).contentShape(Rectangle())
             }.accessibilityLabel(tr("Gioca", "Play")).accessibilityIdentifier("home.start")
             HStack(spacing: 10) {
-                NavigationLink { WeaponsScreen() } label: { tile(tr("Armeria", "Armory"), "lock.open.fill") }.accessibilityIdentifier("home.weapons")
-                NavigationLink { StyleScreen() } label: { tile(tr("Stile", "Style"), "paintbrush.fill") }.accessibilityIdentifier("home.style")
-                NavigationLink { MapsScreen() } label: { tile(tr("Mappe", "Maps"), "map.fill") }
+                NavigationLink { WeaponsScreen() } label: { tile(tr("Armeria", "Armory")) { PistolIcon().frame(width: 42, height: 27) } }.accessibilityIdentifier("home.weapons")
+                NavigationLink { StyleScreen() } label: { tile(tr("Stile", "Style")) { Image(systemName: "paintbrush.fill").font(.title2) } }.accessibilityIdentifier("home.style")
+                NavigationLink { MapsScreen() } label: { tile(tr("Mappe", "Maps")) { Image(systemName: "map.fill").font(.title2) } }
                     .accessibilityIdentifier("home.maps").accessibilityValue("\(maps)")
             }
             NavigationLink { GoalsScreen() } label: { goals }.accessibilityIdentifier("home.goals")
@@ -86,9 +86,9 @@ struct HomeScreen: View {
         .buttonStyle(SteadyButtonStyle())
     }
 
-    private func tile(_ title: String, _ icon: String) -> some View {
+    private func tile(_ title: String, @ViewBuilder icon: () -> some View) -> some View {
         VStack(spacing: 5) {
-            Image(systemName: icon).font(.title2)
+            icon().frame(height: 28)
             Text(title).font(.headline).lineLimit(1).minimumScaleFactor(0.7)
         }
         .foregroundStyle(.white).frame(maxWidth: .infinity, minHeight: 72)

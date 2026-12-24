@@ -1,8 +1,9 @@
 """Le immagini delle armi, disegnate dagli stessi file che carica il gioco. Si esegue dentro Blender:
 
-    blender -b --factory-startup -P Scripts/draw_weapons.py -- <arma|icone> <cartella modelli> [arte | vista <cartella>]
+    blender -b --factory-startup -P Scripts/draw_weapons.py -- <arma|icone> <cartella modelli> [arte | vista <cartella> [vernice] | vernici <cartella> [nomi]]
 
-`arte` scrive Resources/WeaponArt; `vista` prova l'arma in mano, di fianco e in prima persona.
+`arte` scrive Resources/WeaponArt; `vista` prova l'arma in mano, di fianco e in prima persona; `vernici`
+disegna l'arma con le texture composte da paint_maps.py --prova in quella cartella.
 """
 import math
 import struct
@@ -18,6 +19,7 @@ WEAPONS = ROOT / "Resources" / "Weapons"
 ART = ROOT / "Resources" / "WeaponArt"
 ADDED = {"AddSight": "sight", "AddStock": "stock", "AddExtended": "extendedMagazine", "AddQuick": "quickMagazine"}
 LONG = ("smg9", "pdw57", "ar556", "ak762", "lxc", "sg12", "gl40", "tz9", "mg5", "vx6", "sr8")
+PAINTS = ("black", "sand", "forest", "snow", "blood", "ecto", "phosphor", "gold")
 BACK = np.array([[1., 0, 0], [0, 0, -1], [0, 1, 0]])   # dal gioco a Blender
 
 
@@ -161,13 +163,48 @@ def bench():
     return scene
 
 
-def art(name):
+def dress(name, folder, paint):
+    """Mette sull'arma le texture verniciate al posto delle sue."""
+    for material in bpy.data.materials:
+        skin = material.name.split(".")[0]
+        if not (folder / f"{name}_{skin}_{paint}_base.jpg").exists(): continue
+        tree = material.node_tree
+        shader = next(n for n in tree.nodes if n.type == "BSDF_PRINCIPLED")
+        for key, slot in (("base", "Base Color"), ("rough", "Roughness"), ("metal", "Metallic"), ("glow", "Emission Color")):
+            path, socket = folder / f"{name}_{skin}_{paint}_{key}.jpg", shader.inputs[slot]
+            node = tree.nodes.get(f"paint.{key}")
+            if not path.exists():
+                if node: tree.nodes.remove(node); shader.inputs["Emission Strength"].default_value = 0
+                continue
+            if not node:
+                node = tree.nodes.new("ShaderNodeTexImage")
+                node.name = f"paint.{key}"
+            node.image = bpy.data.images.load(str(path))
+            node.image.colorspace_settings.name = "sRGB" if key in ("base", "glow") else "Non-Color"
+            tree.links.new(node.outputs[0], socket)
+            if key == "glow": shader.inputs["Emission Strength"].default_value = 1.4
+
+
+def painted(name, folder, paints):
+    groups, camera, ortho, size = showcase(name)
+    show_only(groups, [k for k in groups if k not in ADDED])
+    for paint in paints:
+        dress(name, folder, paint)
+        shoot(folder / f"{name}_{paint}.png", size, camera, ortho=ortho)
+
+
+def showcase(name):
     size = (840, 420)
     groups, _ = summon(name)
     if name in ("lx1", "lxc"):
         for item in groups.pop("AddStock", []): bpy.data.objects.remove(item, do_unlink=True)
     bench()
     camera, ortho = framed(np.concatenate([corners(i) for i in groups.values()]), size, 1.05, turn=16, lift=9)
+    return groups, camera, ortho, size
+
+
+def art(name):
+    groups, camera, ortho, size = showcase(name)
     base = [k for k in groups if k not in ADDED]
     show_only(groups, base)
     shoot(ART / f"{name}.png", size, camera, ortho=ortho)
@@ -204,11 +241,12 @@ def icons(models):
     shoot(ART / "part_rounds.png", size, camera, ortho=ortho)
 
 
-def preview(name, folder):
+def preview(name, folder, paint=None):
     sys.path.insert(0, str(ROOT))
     from Scripts import generate_hands as hands
     long, spots = name in LONG, hands.PLACES[name]
     groups, marks = summon(name)
+    if paint: dress(name, folder, paint)
     print("SEGNI", name, {k: v.round(4).tolist() for k, v in marks.items() if k in ("Sight", "RedDot", "Muzzle")})
     show_only(groups, [k for k in groups if k not in ADDED])
     hand(0, False, hands.place(False, *spots["right"]))
@@ -253,7 +291,8 @@ def main():
     elif task == "arte":
         art(name)
         tidy(f"{name}*.png")
-    else: preview(name, Path(rest[0]))
+    elif task == "vernici": painted(name, Path(rest[0]), rest[1:] or PAINTS)
+    else: preview(name, Path(rest[0]), *rest[1:])
 
 
 if __name__ == "__main__":

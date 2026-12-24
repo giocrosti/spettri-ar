@@ -34,8 +34,8 @@ enum ArtShelf {
 
     static func image(_ name: String) -> UIImage? {
         if let image = images[name] { return image }
-        let places = ["WeaponArt", "StoreArt"].compactMap { Bundle.main.url(forResource: name, withExtension: "png", subdirectory: $0) }
-        guard let url = places.first ?? Bundle.main.url(forResource: name, withExtension: "png"),
+        let places: [(String, String?)] = [("png", "WeaponArt"), ("png", "StoreArt"), ("webp", "StoreArt"), ("png", nil), ("webp", nil)]
+        guard let url = places.lazy.compactMap({ Bundle.main.url(forResource: name, withExtension: $0.0, subdirectory: $0.1) }).first,
               let image = UIImage(contentsOfFile: url.path) else { return nil }
         images[name] = image
         return image
@@ -47,7 +47,7 @@ struct SteadyButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View { configuration.label.opacity(configuration.isPressed ? 0.7 : 1) }
 }
 
-/// Un'arma com'e' adesso: l'immagine di base, verniciata, e sopra i pezzi montati.
+/// Un'arma com'e' adesso: l'immagine con la sua vernice, e sopra i pezzi montati.
 struct WeaponArt: View {
     let kind: WeaponKind
     var upgrades: Set<WeaponUpgrade> = []
@@ -55,7 +55,7 @@ struct WeaponArt: View {
 
     var body: some View {
         ZStack {
-            if paint == .original { picture(kind.rawValue) } else { painted }
+            picture(paint == .original ? kind.rawValue : "\(kind.rawValue)_\(paint.rawValue)")
             // Il mirino per ultimo: e' il piu' vicino a chi guarda.
             ForEach([WeaponUpgrade.stock, .extendedMagazine, .quickMagazine, .sight].filter(upgrades.contains), id: \.self) { upgrade in
                 picture("\(kind.rawValue)_\(upgrade.rawValue)")
@@ -63,19 +63,17 @@ struct WeaponArt: View {
         }.accessibilityHidden(true)
     }
 
-    @ViewBuilder private var painted: some View {
-        if let grey = ArtShelf.image("\(kind.rawValue)_grey") {
-            let shape = Image(uiImage: grey).resizable().scaledToFit()
-            if let camo = ArtShelf.image("camo_\(paint.rawValue)") {
-                shape.overlay { Image(uiImage: camo).resizable().blendMode(.multiply) }.compositingGroup().mask { shape }
-            } else {
-                shape.colorMultiply(Color(paint.tone(0, 0)))
-            }
-        }
-    }
-
     @ViewBuilder private func picture(_ name: String) -> some View {
         if let image = ArtShelf.image(name) { Image(uiImage: image).resizable().scaledToFit() }
+    }
+}
+
+/// Una pistola piatta, come i simboli di sistema: tra quelli Apple un'arma non c'e'.
+struct PistolIcon: View {
+    var body: some View {
+        if let image = ArtShelf.image("icon_pistol") {
+            Image(uiImage: image).renderingMode(.template).resizable().scaledToFit().accessibilityHidden(true)
+        }
     }
 }
 
