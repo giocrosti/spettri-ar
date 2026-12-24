@@ -27,7 +27,7 @@ public struct GhostMatch: Sendable {
     public static let startingMoney = 100
 
     public let level: GhostLevel
-    public let gates: [GhostGate]
+    public private(set) var gates: [GhostGate]
     public private(set) var phase = Phase.pause
     public private(set) var wave = 0
     /// Secondi alla prossima ondata.
@@ -125,7 +125,7 @@ public struct GhostMatch: Sendable {
 
     /// I posti restano gli stessi fra le ondate: chi disegna si accorge del cambio dai seriali.
     private func nextHorde() -> GhostHorde {
-        var next = GhostHorde(gates: gates, rules: WaveRules(level: level, wave: wave))
+        var next = GhostHorde(gates: gates, rules: WaveRules(level: level, wave: wave), first: wave - 1)
         next.carrySerials(from: horde)
         return next
     }
@@ -133,6 +133,12 @@ public struct GhostMatch: Sendable {
     private mutating func hurt(_ damage: Float) {
         guard phase != .lost, !harmless else { return }
         health.take(damage)
+    }
+
+    /// Gli ingressi da usare dalla prossima ondata: chi gioca cambia stanza, e con lui quelli collegati.
+    public mutating func open(_ gates: [GhostGate]) {
+        guard !gates.isEmpty else { return }
+        self.gates = gates
     }
 
     /// Salta l'attesa fra le ondate.

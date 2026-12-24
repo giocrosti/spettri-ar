@@ -30,6 +30,42 @@ final class GhostTests: XCTestCase {
         XCTAssertGreaterThan(try gate(.window).sill, 0)
     }
 
+    func testGateShapeStaysWithinReasonAndFollowsTheGaze() throws {
+        let window = try gate(.window)
+        let taller = window.shaped(bottom: 1.2, height: 0.8)
+        XCTAssertEqual(taller.top, 2, accuracy: 0.001)
+        XCTAssertEqual(taller.center, window.center)
+        XCTAssertGreaterThan(taller.sill, window.sill)
+        XCTAssertEqual(window.shaped(bottom: 9, height: 9).bottom, GhostGate.bottoms.upperBound)
+        XCTAssertEqual(window.shaped(bottom: 9, height: 9).height, GhostGate.heights.upperBound)
+        XCTAssertLessThanOrEqual(window.shaped(bottom: 9, height: 1).sill, 1.1)
+        XCTAssertEqual(window.shaped(bottom: .nan, height: 1), window)
+        // Una porta tocca sempre terra.
+        XCTAssertEqual(try gate(.door).shaped(bottom: 1, height: 1.5).bottom, 0)
+        XCTAssertEqual(window.changed(to: .door).bottom, 0)
+        XCTAssertTrue(window.changed(to: .door).isValid && taller.isValid)
+
+        let eye = SIMD3<Float>(0, 1.5, 3)
+        let level = try XCTUnwrap(window.level(origin: eye, direction: simd_normalize([0, 0.5, -3])))
+        XCTAssertEqual(level, 2, accuracy: 0.001)
+        XCTAssertNil(window.level(origin: eye, direction: [0, 0, 1]))
+        XCTAssertNil(window.level(origin: eye, direction: simd_normalize([3, 0, -1])))
+    }
+
+    func testHousesSavedBeforeGateHeightsStillLoad() throws {
+        struct Old: Encodable {
+            let kind = GhostGate.Kind.window
+            let center = SIMD3<Float>(1, 0, 2), normal = SIMD3<Float>(0, 0, 1)
+            let width: Float = 0.9, sill: Float = 0.5
+        }
+        let gate = try PropertyListDecoder().decode(GhostGate.self, from: PropertyListEncoder().encode(Old()))
+        XCTAssertTrue(gate.isValid)
+        XCTAssertEqual(gate.sill, 0.5, accuracy: 0.001)
+        XCTAssertEqual(gate.height, 1.25)
+        let shaped = gate.shaped(bottom: 1, height: 0.7)
+        XCTAssertEqual(try PropertyListDecoder().decode(GhostGate.self, from: PropertyListEncoder().encode(shaped)), shaped)
+    }
+
     func testEmergesFromBehindTheGateThenDescendsFromAWindow() throws {
         var ghost = Ghost(gate: try gate(.window))
         XCTAssertLessThan(ghost.gate.side(of: ghost.pose.position), 0)

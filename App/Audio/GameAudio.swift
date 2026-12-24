@@ -44,7 +44,7 @@ final class GameAudio {
             do {
                 try configureSession()
                 if !engine.isRunning { try engine.start() }
-                wakeWeaponVoices()
+                wakeVoices()
                 startMusic()
                 for index in droneAssignments.values where !droneVoices[index].isPlaying {
                     droneVoices[index].play()
@@ -129,7 +129,7 @@ final class GameAudio {
             if let buffer = buffers[.musicTension] {
                 risingMusic.scheduleBuffer(buffer, at: nil, options: .loops)
             }
-            wakeWeaponVoices()
+            wakeVoices()
             applyMusicVolume()
             startMusic()
         } catch {
@@ -138,8 +138,9 @@ final class GameAudio {
     }
 
     /// Accese in anticipo e in silenzio: avviarle allo sparo costava tempo al fotogramma.
-    private func wakeWeaponVoices() {
-        for voice in weaponVoices where !voice.isPlaying { voice.play() }
+    private func wakeVoices() {
+        for voice in weaponVoices + voices where !voice.isPlaying { voice.play() }
+        if confirmation?.isPlaying == false { confirmation?.play() }
     }
 
     func updateListener(_ transform: simd_float4x4) {

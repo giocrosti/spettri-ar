@@ -48,7 +48,7 @@ final class MapFeed: ObservableObject {
         if next != marks { marks = next }
     }
 
-    private static func draw(_ sketch: MapSketch) -> UIImage? {
+    static func draw(_ sketch: MapSketch) -> UIImage? {
         var pixels = [UInt8](repeating: 0, count: sketch.marks.count * 4)
         for (index, mark) in sketch.marks.enumerated() {
             // Grigi gia' moltiplicati per la trasparenza.

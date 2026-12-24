@@ -76,6 +76,42 @@ final class GhostMatchTests: XCTestCase {
         XCTAssertGreaterThan(closest, 0.25)
     }
 
+    /// Con la stanza piena e pochi colpi, i posti che si liberano vanno a turno a tutti gli ingressi.
+    func testEveryGateGetsItsTurnWhenTheRoomIsFull() throws {
+        let doors = try gates() + [try XCTUnwrap(GhostGate(kind: .door, first: [3, 1.2, 2.5], second: [3, 1.2, 3.5], viewer: player, floor: 0))]
+        for wave in [1, 4] {
+            var horde = GhostHorde(gates: doors, rules: WaveRules(level: .hard, wave: wave), first: wave - 1)
+            var entries = [0, 0, 0]
+            var seen = horde.serials
+            for frame in 0..<(60 * 240) where !horde.finished {
+                _ = horde.update(dt, player: player) { _ in false }
+                for slot in horde.slots.indices where horde.serials[slot] != seen[slot] {
+                    seen[slot] = horde.serials[slot]
+                    guard let ghost = horde.slots[slot], let door = doors.firstIndex(of: ghost.gate) else { continue }
+                    entries[door] += 1
+                }
+                // Uno ogni quattro secondi: a ogni caduta tutti gli ingressi sono gia' pronti.
+                if frame % 240 == 239, let slot = horde.slots.indices.first(where: { horde.slots[$0]?.phase == .hunting }) {
+                    _ = horde.hit(slot, damage: 1_000, head: false)
+                }
+            }
+            XCTAssertTrue(horde.finished)
+            XCTAssertLessThanOrEqual((entries.max() ?? 9) - (entries.min() ?? 0), 1, "\(entries)")
+        }
+    }
+
+    func testNextWaveUsesTheGatesOpenedInThePause() throws {
+        let doors = try gates()
+        var match = GhostMatch(level: .hard, gates: [doors[0]])
+        match.open([])
+        XCTAssertEqual(match.gates, [doors[0]])
+        match.open([doors[1]])
+        for _ in 0..<(60 * 6) { _ = step(&match) }
+        XCTAssertEqual(match.wave, 1)
+        XCTAssertTrue(match.horde.slots.compactMap { $0 }.allSatisfy { $0.gate == doors[1] })
+        XCTAssertGreaterThan(match.horde.living, 0)
+    }
+
     func testClearingAHordeReusesSlotsAndEnds() throws {
         let rules = WaveRules(level: .hard, wave: 6)
         var horde = GhostHorde(gates: try gates(), rules: rules)

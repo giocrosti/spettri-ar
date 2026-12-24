@@ -1,16 +1,16 @@
-# SPETTRI AR 0.9.0
+# SPETTRI AR 0.10.0
 
 Copia separata di VECTOR AR (da `f7de77c`), repository `giocrosti/spettri-ar`. Bundle `it.spettriar.game`: si installa accanto all'originale. Target e scheme si chiamano ancora `VectorAR`.
 
 ## Cosa contiene
 
-Scansione di una stanza o della casa intera, che si puo' salvare e riconoscere la volta dopo, fino a 8 ingressi (porte e finestre) e 5 casse, ondate crescenti a tre livelli, urlatori che colpiscono da lontano, fantasma rosso che lancia fantasmini, mappina, soldi, 13 armi da comprare oltre alla P9, fino a 5 miglioramenti per arma, zaino con due armi comprate (alla terza si sceglie quale lasciare, rimborso 30%), conferma degli acquisti, pausa, mani sull'arma con ricarica animata, stanza virtuale per provare senza LiDAR.
+Scansione di una stanza o della casa intera, piu' mappe salvate con nome, pianta e ingressi modificabili (altezza, quota, tipo, eliminazione), riconosciute la volta dopo, fino a 8 ingressi (porte e finestre) e 5 casse, ondate crescenti a tre livelli, urlatori che colpiscono da lontano, fantasma rosso che lancia fantasmini, mappina, soldi, 13 armi da comprare oltre alla P9, fino a 5 miglioramenti per arma, zaino con due armi comprate (alla terza si sceglie quale lasciare, rimborso 30%), conferma degli acquisti, pausa, mani sull'arma con ricarica animata, stanza virtuale per provare senza LiDAR.
 
 - `Core/.../GhostMatch.swift`: partita, soldi, vita, urli. `GhostHorde.swift`: livelli, ondate, posti, turni. `Ghost.swift`: varco, comportamento, percorso. `ScreamWave.swift`: onda sonora. `Arsenal.swift`: armi, scorte, listino. `GhostCloth.swift`: stoffa, stretta del 20% (`slimness`).
 - Fantasma rosso (`GhostKind.crimson`): da ondata 8, 6, 4 secondo il livello, vita tripla, un lancio di 2 fantasmini ogni 8 s a circa 1 m dal giocatore, massimo 4 vivi. `Grenade.swift`, `GhostMatch.volley/arc/launch`: pallini, scarica a catena, granate. `MapSketch.swift` e `MiniMap.swift`: mappina.
 - `Core/.../WeaponUpgrade.swift`: miglioramenti e scheda dell'arma. `ReloadMotion.swift`: tempi della ricarica.
 - `App/Rendering/HandModel.swift`, `WeaponRig.swift`: mani e arma in prima persona. `App/Ghost/ArmoryView.swift`: zaino e cassa.
-- `Core/.../HouseMesh.swift`, `FloorPlan.swift`, `HouseRoutes.swift`: mesh della casa a tessere, pianta, strade verso il giocatore. `App/House`: salvataggio e occlusione. I fantasmi lontani e non visti seguono la strada piu' breve; in vista valgono le regole complete.
+- `Core/.../HouseMesh.swift`, `FloorPlan.swift`, `HouseRoutes.swift`: mesh della casa a tessere, pianta, strade verso il giocatore. `App/House`: elenco delle mappe (`Mappe/<id>`, la casa della 0.9.0 si sposta da sola), editor di ingressi e casse, occlusione. I fantasmi lontani e non visti seguono la strada piu' breve; in vista valgono le regole complete.
 - Armi: modelli CC BY 4.0 (`Resources/LICENZE.md`, crediti in Impostazioni). `Scripts/build_weapons.py` (dentro Blender) li gira, li divide e aggiunge i pezzi; `pack_weapons.py` toglie i marchi e scrive gli USDZ; `draw_weapons.py` (Blender) disegna il negozio. Gli originali stanno in `Build/armi`, fuori da git. `generate_hands.py`: mani e loro posto sulle armi.
 - `App/Ghost`: resa, ingressi, casse, onde, partita, schermate, misure di fluidita'.
 
@@ -29,7 +29,9 @@ Scansione di una stanza o della casa intera, che si puo' salvare e riconoscere l
 - 0.8.0 provata dall'utente: casa riconosciuta, armi bene; 34 fps, scatti 73% (31% dopo uno sparo), calcolo 1,8 ms, nitidezza 80%, calore 2/3; perde all'ondata 13 a Difficile con 21.000 euro non spesi (prezzi rialzati nella 0.9.0).
 - 0.9.0, obiettivo 40 fps stabili: tolti granulosita', HDR, ombre di contatto e occlusione delle persone; meno aggiornamenti delle maglie e dell'interfaccia. Il riepilogo di fine partita misura anche il filo principale ("principale"): dice se il limite e' il processore o la scheda grafica. L'effetto si misura solo su iPhone.
 - 0.9.0, commit `66b3b03`, lo stesso dell'IPA: superati in CI compilazione iPhone, 210 test Core (uno saltato) e 6 test UI (run 51442704204). Guardate nel simulatore: cassa, scelta dell'arma da lasciare, mappina, rosso coi fantasmini, le sei armi nuove in mano, ottica. La raffica della minigun e' coperta solo dai test Core (la prova UI tocca il grilletto meno degli 0,7 s di avvio delle canne). Una run precedente (51410487825) ha perso l'app prima della partita, senza rapporto di errore e senza ripetersi: causa non accertata.
-- Da provare la 0.9.0 su iPhone: fluidita' e calore, rosso e fantasmini, mappina sulla casa vera, armi nuove (suoni mai ascoltati da una persona, ottica, minigun).
+- 0.9.0 provata dall'utente: 59 fps, scatti 1% (73% di questi dopo uno sparo, sparo max 19 ms), nitidezza 100%, calore 1/3; perde all'ondata 6 a Difficile con 6.000 euro. Fantasmi da un solo ingresso su tre: a stanza piena ogni posto libero toccava sempre al primo della lista (corretto, `GhostHorde.admit`).
+- 0.10.0: ESITO
+- Da provare la 0.10.0 su iPhone: la casa gia' salvata compare in Le mie mappe, salvataggio di una seconda mappa, altezza dal mirino su una porta vera, alone rosso, ingressi grigi quando la mappa non li collega, scatto al primo colpo (ora anche le voci degli effetti partono in anticipo; il riepilogo dice l'arma del colpo piu' lento).
 - I Mac arm64 di GitHub sono spesso occupati: `runner=macos-15-intel` va bene per core e IPA, ma la prova UI li' supera i 40 minuti.
 
 Il codice dei droni e' ancora presente ma non raggiungibile dal menu.

@@ -9,7 +9,7 @@ import simd
 struct GhostTrialState: Equatable {
     /// Una finestra aperta ferma il gioco.
     enum Panel: Equatable { case paused, backpack, shop }
-    enum Stage: Equatable { case unavailable, relocating, preparing, scanning, firstEdge, secondEdge, crate, ready, playing, lost }
+    enum Stage: Equatable { case unavailable, relocating, preparing, scanning, firstEdge, secondEdge, crate, editing, ready, playing, lost }
     var stage = Stage.scanning
     var message = "Inquadra lentamente il pavimento, le pareti e la porta."
     var canChoose = false
@@ -19,6 +19,13 @@ struct GhostTrialState: Equatable {
     var frozen = false
     /// La casa com'e' adesso sta gia' sul telefono.
     var houseSaved = false
+    /// Il nome della mappa salvata su cui si sta giocando.
+    var mapName: String?
+    var layout = HouseRecord.Layout()
+    /// L'ingresso che si sta modificando.
+    var selected: Int?
+    /// Ingressi da cui, da dove sta chi gioca, nessuno potrebbe arrivare.
+    var closed: Set<Int> = []
     var tracking = true
     var gates = 0
     var crates = 0
@@ -68,6 +75,8 @@ final class GhostTrial: ObservableObject {
 
     let virtual: Bool
     let map = MapFeed()
+    /// La mappa salvata su cui si gioca: ha le stesse coordinate di questa, e ingressi e casse si aggiornano da soli.
+    private var mapID: UUID?
     private let restoring: Bool
     private let capabilities = ScanCapabilities()
     private let audio = GameAudio()
@@ -99,6 +108,14 @@ final class GhostTrial: ObservableObject {
     private var screamVisual: ScreamVisual?
     private var throwVisual: ThrowVisual?
     private var trigger = false
+    /// Le partite di prova usano tutti gli ingressi, collegati o no.
+    private var keepsAllGates: Bool {
+        #if DEBUG && targetEnvironment(simulator)
+        return ProcessInfo.processInfo.arguments.contains { ["-LateWave", "-RedWave", "-Armory"].contains($0) }
+        #else
+        return false
+        #endif
+    }
     /// Un tocco piu' breve di un fotogramma deve sparare lo stesso.
     private var tapped = false
     private var chargeAnnounced = false
@@ -116,9 +133,7 @@ final class GhostTrial: ObservableObject {
     /// La mappa di ARKit da riconoscere: resta finche' il telefono non si e' ritrovato.
     private var startMap: ARWorldMap?
     private var loading = false
-    private var savedLayout = HouseRecord.Layout(gates: [], crates: [])
-    /// Quella salvata ha le stesse coordinate di questa: ingressi e casse si aggiornano da soli.
-    private var linked = false
+    private var savedLayout = HouseRecord.Layout()
     private var searching: TimeInterval = 0
     private var nextCover: TimeInterval = 0
     /// Posti il cui fantasma e' in un'altra stanza: senza stoffa finche' non ricompare.
@@ -133,9 +148,11 @@ final class GhostTrial: ObservableObject {
     private var now: TimeInterval = 0
     private var draft = GhostTrialState()
 
-    init(virtual: Bool, restoring: Bool = false) {
+    init(virtual: Bool, saved: HouseInfo? = nil) {
         self.virtual = virtual
-        self.restoring = restoring && !virtual
+        restoring = saved != nil && !virtual
+        mapID = virtual ? nil : saved?.id
+        draft.mapName = virtual ? nil : saved?.name
         #if DEBUG
         if ProcessInfo.processInfo.arguments.contains("-SingleGhost") {
             level = .normal
@@ -245,12 +262,13 @@ final class GhostTrial: ObservableObject {
     // MARK: - Casa
 
     private func loadHouse() {
+        guard let mapID else { return }
         loading = true
         draft.stage = .relocating
         draft.message = "Carico la casa salvata…"
         Task { [weak self] in
             let loaded = await Task.detached(priority: .userInitiated) { () -> (record: HouseRecord, mesh: HouseMesh, plan: FloorPlan, routes: HouseRoutes)? in
-                guard let saved = try? HouseRecord.read() else { return nil }
+                guard let saved = try? HouseRecord.read(mapID) else { return nil }
                 let plan = FloorPlan(mesh: saved.mesh, floor: saved.record.floor, walls: saved.record.walls)
                 return (saved.record, saved.mesh, plan, HouseRoutes(plan: plan))
             }.value
@@ -285,11 +303,12 @@ final class GhostTrial: ObservableObject {
     /// Il telefono si e' ritrovato nella casa salvata.
     private func relocated() {
         startMap = nil
-        linked = true
+        if let mapID { HouseRecord.touch(mapID) }
         draft.canChoose = true
         draft.houseSaved = true
-        for gate in savedLayout.gates.prefix(Self.maxGates) { install(gate) }
+        for gate in savedLayout.gates.prefix(Self.maxGates) { gates.append(gate) }
         for crate in savedLayout.crates.prefix(Self.maxCrates) { install(crate) }
+        redrawGates()
         haptics.play(.bonus)
         if gates.isEmpty {
             draft.stage = .scanning
@@ -314,7 +333,8 @@ final class GhostTrial: ObservableObject {
         knownWalls = []
         walls = []
         startMap = nil
-        linked = false
+        mapID = nil
+        draft.mapName = nil
         draft.frozen = false
         draft.houseSaved = false
         draft.canChoose = false
@@ -391,7 +411,8 @@ final class GhostTrial: ObservableObject {
         return true
     }
 
-    func saveHouse() {
+    /// Con un nome nasce una mappa nuova; senza, si aggiorna quella su cui si gioca.
+    func saveHouse(as name: String? = nil) {
         guard !virtual, !gates.isEmpty, [.ready, .lost].contains(draft.stage), let view else { return }
         clearMatch()
         draft.stage = .preparing
@@ -405,14 +426,17 @@ final class GhostTrial: ObservableObject {
                 if !self.draft.frozen { guard await self.freeze() else { throw ScanStorageError.unavailable } }
                 guard let house = self.house, let plan = self.plan else { throw ScanStorageError.unavailable }
                 let walls = self.knownWalls, gates = self.gates, crates = self.crates
-                try await Task.detached(priority: .userInitiated) {
+                let target = name == nil ? self.mapID : nil
+                let title = name ?? self.draft.mapName ?? ""
+                let info = try await Task.detached(priority: .userInitiated) {
                     try HouseRecord(floor: plan.floor, area: plan.freeArea, walls: walls, gates: gates, crates: crates,
-                                    mesh: house.encoded(), map: map).save()
+                                    mesh: house.encoded(), map: map).save(id: target, name: title)
                 }.value
-                self.linked = true
+                self.mapID = info.id
+                self.draft.mapName = info.name
                 self.draft.houseSaved = true
                 self.settle()
-                self.draft.message = "Casa salvata. La prossima volta scegli “Casa salvata” dal menu."
+                self.draft.message = "“\(info.name)” salvata. La ritrovi nel menu, in Le mie mappe."
                 self.publish()
             } catch {
                 guard let self, self.draft.stage == .preparing else { return }
@@ -425,9 +449,8 @@ final class GhostTrial: ObservableObject {
 
     /// Ingressi e casse di una casa salvata si aggiornano a ogni modifica.
     private func storeLayout() {
-        guard linked else { return }
-        let layout = HouseRecord.Layout(gates: gates, crates: crates)
-        Task.detached(priority: .utility) { try? HouseRecord.save(layout) }
+        guard let mapID else { return }
+        HouseRecord.save(HouseRecord.Layout(gates: gates, crates: crates), id: mapID)
     }
 
     private func begin() {
@@ -489,6 +512,99 @@ final class GhostTrial: ObservableObject {
         crates = []
         draft.gates = 0
         draft.crates = 0
+        draft.layout = HouseRecord.Layout()
+        draft.selected = nil
+        draft.closed = []
+    }
+
+    // MARK: - Modifica di ingressi e casse
+
+    func edit() {
+        guard [.ready, .lost].contains(draft.stage), !gates.isEmpty || !crates.isEmpty else { return }
+        clearMatch()
+        draft.stage = .editing
+        select(facing())
+        draft.message = "Scegli un ingresso o una cassa. Quello acceso è l’ingresso scelto."
+        publish()
+    }
+
+    /// L'ingresso piu' vicino al centro dello schermo: di solito e' quello che si vuole cambiare.
+    private func facing() -> Int? {
+        guard let ray = centerRay() else { return gates.isEmpty ? nil : 0 }
+        return gates.indices.max {
+            func aim(_ gate: GhostGate) -> Float { simd_dot(simd_normalize(gate.center + [0, 1, 0] - ray.origin), ray.direction) }
+            return aim(gates[$0]) < aim(gates[$1])
+        }
+    }
+
+    func select(_ index: Int?) {
+        guard draft.stage == .editing else { return }
+        draft.selected = index.flatMap { gates.indices.contains($0) ? $0 : nil }
+        redrawGates()
+        publish()
+    }
+
+    func replaceGate(_ index: Int, with gate: GhostGate) {
+        guard draft.stage == .editing, gates.indices.contains(index), gate.isValid, gates[index] != gate else { return }
+        gates[index] = gate
+        redrawGates()
+        storeLayout()
+        publish()
+    }
+
+    /// Porta un bordo del vano alla quota inquadrata.
+    func aimEdge(_ index: Int, top: Bool) {
+        guard draft.stage == .editing, gates.indices.contains(index), let ray = centerRay() else { return }
+        let gate = gates[index]
+        guard let level = gate.level(origin: ray.origin, direction: ray.direction) else {
+            draft.message = "Punta il mirino sull’ingresso acceso, all’altezza che vuoi."
+            publish()
+            return
+        }
+        // Spostando il bordo basso quello alto resta dov'e', e viceversa.
+        let bottom = top ? gate.bottom : min(level, gate.top - GhostGate.heights.lowerBound)
+        replaceGate(index, with: gate.shaped(bottom: max(0, bottom), height: (top ? level : gate.top) - max(0, bottom)))
+        haptics.play(.slide)
+    }
+
+    func removeGate(_ index: Int) {
+        guard draft.stage == .editing, gates.indices.contains(index) else { return }
+        gates.remove(at: index)
+        draft.selected = nil
+        draft.closed = []
+        redrawGates()
+        storeLayout()
+        publish()
+    }
+
+    func removeCrate(_ index: Int) {
+        guard draft.stage == .editing, crates.indices.contains(index) else { return }
+        crates.remove(at: index)
+        crateVisuals.remove(at: index).remove()
+        draft.crates = crates.count
+        draft.layout.crates = crates
+        storeLayout()
+        publish()
+    }
+
+    func finishEditing() {
+        guard draft.stage == .editing else { return }
+        draft.selected = nil
+        redrawGates()
+        cancelPlacement()
+    }
+
+    /// Le cornici non si deformano: cambiando una misura si rifanno, e sono poche barre.
+    private func redrawGates() {
+        for visual in gateVisuals { visual.remove() }
+        gateVisuals = gates.indices.map { index in
+            let look: GhostGateVisual.Look = draft.selected == index ? .chosen : draft.closed.contains(index) ? .closed : .open
+            let visual = GhostGateVisual(gate: gates[index], virtual: virtual, look: look)
+            if let view { visual.show(in: view) }
+            return visual
+        }
+        draft.gates = gates.count
+        draft.layout.gates = gates
     }
 
     private func settle() {
@@ -531,6 +647,7 @@ final class GhostTrial: ObservableObject {
         crates.append(crate)
         crateVisuals.append(visual)
         draft.crates = crates.count
+        draft.layout.crates = crates
     }
 
     func markEdge() {
@@ -554,7 +671,9 @@ final class GhostTrial: ObservableObject {
             }
             install(gate)
             storeLayout()
-            settle()
+            draft.stage = .editing
+            select(gates.count - 1)
+            draft.message = "Regola l’altezza del vano, poi tocca Fatto."
         }
         haptics.play(.slide)
         publish()
@@ -584,11 +703,8 @@ final class GhostTrial: ObservableObject {
         firstEdge = nil
         marker?.removeFromParent()
         marker = nil
-        let visual = GhostGateVisual(gate: gate, virtual: virtual)
-        if let view { visual.show(in: view) }
         gates.append(gate)
-        gateVisuals.append(visual)
-        draft.gates = gates.count
+        redrawGates()
     }
 
     // MARK: - Partita
@@ -617,10 +733,7 @@ final class GhostTrial: ObservableObject {
         // Da un ingresso che la mappa non collega non arriverebbe mai nessuno.
         let eye = (room?.cameraMatrix ?? view.cameraTransform.matrix).columns.3
         routes?.aim(at: [eye.x, eye.z])
-        let usable = gates.filter { gate in
-            let inside = gate.center + gate.normal * Ghost.emergeDepth
-            return routes?.distance(from: [inside.x, inside.z]) != nil
-        }
+        let usable = connected()
         guard !usable.isEmpty else {
             settle()
             draft.message = "Nessun ingresso è collegato a dove sei: amplia la mappa inquadrando pavimento e porte interne."
@@ -678,8 +791,22 @@ final class GhostTrial: ObservableObject {
         clock = SimulationClock()
         draft.stage = .playing
         draft.message = usable.count == gates.count ? "Stanno arrivando…"
-            : "Stanno arrivando. \(gates.count - usable.count) ingressi restano chiusi: la mappa non li collega."
+            : "Stanno arrivando. Gli ingressi grigi restano chiusi: la mappa non li collega a dove sei."
         publish()
+    }
+
+    /// Gli ingressi da cui si arriva a piedi dove sta adesso chi gioca. Gli altri si spengono, o sembrerebbero guasti.
+    private func connected() -> [GhostGate] {
+        let open = gates.indices.filter { index in
+            let inside = gates[index].center + gates[index].normal * Ghost.emergeDepth
+            return routes?.distance(from: [inside.x, inside.z]) != nil
+        }
+        let closed = open.isEmpty ? [] : Set(gates.indices).subtracting(open)
+        if closed != draft.closed {
+            draft.closed = closed
+            redrawGates()
+        }
+        return open.map { gates[$0] }
     }
 
     private func clearMatch() {
@@ -825,7 +952,7 @@ final class GhostTrial: ObservableObject {
             let start = (cover ?? 9) > 0.9 ? rig.muzzlePosition ?? ray.origin : ray.origin
             let way = far - start
             match.launch(origin: start, direction: simd_length(way) > 0.1 ? simd_normalize(way) : ray.direction)
-            meter.add(shot: started.duration(to: .now))
+            meter.add(shot: started.duration(to: .now), of: kind)
             return
         }
         var hits = match.volley(origin: ray.origin, rays: rays)
@@ -846,7 +973,7 @@ final class GhostTrial: ObservableObject {
                 }
             }
         }
-        meter.add(shot: started.duration(to: .now))
+        meter.add(shot: started.duration(to: .now), of: kind)
     }
 
     /// Fori, cadute e segni sullo schermo di quel che si e' preso.
@@ -955,6 +1082,8 @@ final class GhostTrial: ObservableObject {
         guard var match, let world, let floor = gates.first?.center.y else { return }
         let started = ContinuousClock.now
         routes?.aim(at: [player.x, player.z])
+        // Nella pausa si cambia stanza: gli ingressi collegati si decidono quando parte l'ondata.
+        if match.phase == .pause, match.countdown <= elapsed, !keepsAllGates { match.open(connected()) }
         let paths = routes
         for _ in 0..<steps {
             let events = match.update(dt, player: player, sight: { world.clear($0, player) },
@@ -1108,7 +1237,9 @@ final class GhostTrial: ObservableObject {
         switch event {
         case .waveStarted(let wave):
             let count = match.horde.rules.count
+            let shut = draft.closed.count
             draft.message = "Ondata \(wave): \(count) fantasmi"
+                + (shut == 0 ? "" : shut == 1 ? ". Un ingresso grigio: da lì non si arriva a te." : ". \(shut) ingressi grigi: da lì non si arriva a te.")
             haptics.play(.bonus)
         case .waveCleared(let wave, let bonus):
             draft.message = crates.isEmpty ? "Ondata \(wave) superata: +\(bonus) €"
@@ -1260,7 +1391,7 @@ final class GhostTrial: ObservableObject {
         if marker == nil {
             let created = AnchorEntity(world: SIMD3<Float>.zero)
             created.addChild(ModelEntity(mesh: .generateSphere(radius: 0.022),
-                                         materials: [UnlitMaterial(color: UIColor(red: 0.55, green: 0.83, blue: 1, alpha: 1))]))
+                                         materials: [UnlitMaterial(color: UIColor(red: 0.95, green: 0.12, blue: 0.10, alpha: 1))]))
             view.scene.addAnchor(created)
             marker = created
         }

@@ -1,5 +1,6 @@
 import CoreGraphics
 import Foundation
+import VectorARCore
 
 /// Quanto e' fluida una partita e dove va il tempo: gli scatti si vedono solo sul
 /// telefono, e senza numeri si tirerebbe a indovinare.
@@ -16,6 +17,8 @@ struct FrameMeter {
     private var shots = 0
     private var shooting = 0.0
     private var worstShot = 0.0
+    /// L'arma del colpo piu' lento: dice dove cercare.
+    private var worstWeapon: WeaponKind?
     private var whole = 0.0
     private var wholes = 0
     private var worst = 0.0
@@ -48,11 +51,11 @@ struct FrameMeter {
         worst = max(worst, time)
     }
 
-    mutating func add(shot: Duration) {
+    mutating func add(shot: Duration, of kind: WeaponKind) {
         let time = shot / .milliseconds(1)
         shots += 1
         shooting += time
-        worstShot = max(worstShot, time)
+        if time > worstShot { worstShot = time; worstWeapon = kind }
         sinceShot = 0
     }
 
@@ -64,7 +67,7 @@ struct FrameMeter {
         let afterShot = slow == 0 ? 0 : slowAfterShot * 100 / slow
         return "\(rate) fps · scatti \(slow * 100 / frames)% (\(afterShot)% dopo uno sparo) · ms: movimento "
             + "\(number(movement / count)), stoffa \(number(cloth / count)), disegno \(number(drawing / count)), "
-            + "sparo \(number(shooting / Double(max(1, shots)))) max \(number(worstShot)), "
+            + "sparo \(number(shooting / Double(max(1, shots)))) max \(number(worstShot))\(worstWeapon.map { " " + $0.rawValue } ?? ""), "
             + "principale \(number(main / Double(frames))), "
             + "tutto \(number(whole / Double(max(1, wholes)))) max \(number(worst))"
     }

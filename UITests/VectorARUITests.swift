@@ -259,6 +259,96 @@ final class VectorARUITests: XCTestCase {
         }
     }
 
+    /// Dopo la scansione gli ingressi si correggono sul posto: altezza, quota, eliminazione.
+    @MainActor
+    func testEditGatesInTheRoom() {
+        let app = launch(["-GhostTest"])
+        let room = app.buttons["home.virtual"]
+        room.tap()
+        XCUIDevice.shared.orientation = .landscapeRight
+        defer { XCUIDevice.shared.orientation = .portrait }
+        let sample = app.buttons["ghost.sample"]
+        XCTAssertTrue(sample.waitForExistence(timeout: 20))
+        sample.tap()
+        let edit = app.buttons["ghost.edit"]
+        XCTAssertTrue(edit.waitForExistence(timeout: 10))
+        // Cinque pulsanti in fila: devono starci tutti.
+        XCTAssertGreaterThanOrEqual(app.buttons["ghost.gate"].frame.minX, 0)
+        XCTAssertLessThanOrEqual(app.buttons["ghost.reset"].frame.maxX, app.frame.width)
+        capture("Ingressi rossi")
+        edit.tap()
+        let height = app.staticTexts["gate.height"]
+        XCTAssertTrue(height.waitForExistence(timeout: 10))
+        XCTAssertEqual(height.label, "205 cm")
+        app.buttons["gate.height.less"].tap()
+        XCTAssertEqual(height.label, "200 cm")
+        capture("Ingresso scelto")
+        // Il mirino guarda dritto davanti a se', all'altezza degli occhi: la porta si abbassa fin li'.
+        app.buttons["gate.height.aim"].tap()
+        XCTAssertNotEqual(height.label, "200 cm")
+        capture("Altezza dal mirino")
+        app.buttons["gate.1"].tap()
+        XCTAssertTrue(app.staticTexts["gate.bottom"].waitForExistence(timeout: 5))
+        capture("Finestra scelta")
+        app.buttons["gate.1.delete"].tap()
+        XCTAssertTrue(app.buttons["gate.1"].waitForNonExistence(timeout: 5))
+        app.buttons["ghost.done"].tap()
+        XCTAssertTrue(app.buttons["ghost.start"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["ghost.gate"].exists)
+        capture("Dopo le modifiche")
+    }
+
+    /// Piu' mappe, con nome, pianta e modifiche che restano.
+    @MainActor
+    func testSavedMaps() {
+        let app = launch(["-SampleMaps"])
+        capture("Menu con le mappe")
+        app.buttons["home.maps"].tap()
+        XCTAssertTrue(app.buttons["map.1"].waitForExistence(timeout: 10))
+        XCTAssertEqual(app.buttons["map.0"].label, "Casa")
+        app.buttons["map.1"].tap()
+        let edit = app.buttons["map.edit"]
+        let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "enabled == true"), object: edit)
+        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 60), .completed)
+        capture("Le mie mappe")
+
+        app.buttons["map.rename"].tap()
+        let field = app.alerts.textFields.firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 10))
+        field.typeText(" d'estate")
+        capture("Nome della mappa")
+        app.alerts.buttons["Salva"].tap()
+        let renamed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS 'estate'"), object: app.buttons["map.1"])
+        XCTAssertEqual(XCTWaiter.wait(for: [renamed], timeout: 10), .completed)
+
+        edit.tap()
+        XCTAssertTrue(app.buttons["gate.0"].waitForExistence(timeout: 5))
+        app.buttons["gate.0"].tap()
+        app.buttons["gate.height.more"].tap()
+        XCTAssertEqual(app.staticTexts["gate.height"].label, "210 cm")
+        capture("Modifica dal menu")
+        app.buttons["gate.1.delete"].tap()
+        XCTAssertTrue(app.buttons["gate.1"].waitForNonExistence(timeout: 5))
+        app.buttons["maps.back"].tap()
+        XCTAssertTrue((app.buttons["map.1"].value as? String ?? "").contains("1 ingresso"))
+
+        // Uscendo e rientrando si rilegge dal disco.
+        app.buttons["maps.back"].tap()
+        XCTAssertTrue(app.buttons["home.maps"].waitForExistence(timeout: 10))
+        app.buttons["home.maps"].tap()
+        XCTAssertTrue(app.buttons["map.1"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["map.1"].label.contains("estate"))
+        XCTAssertTrue((app.buttons["map.1"].value as? String ?? "").contains("1 ingresso"))
+
+        app.buttons["map.delete"].tap()
+        let sure = app.buttons["Elimina"].firstMatch
+        XCTAssertTrue(sure.waitForExistence(timeout: 5))
+        capture("Elimina mappa")
+        sure.tap()
+        XCTAssertTrue(app.buttons["map.1"].waitForNonExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["map.0"].label.contains("estate"))
+    }
+
     @MainActor
     func testSettings() {
         let app = launch()

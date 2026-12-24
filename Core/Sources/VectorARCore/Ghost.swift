@@ -12,8 +12,18 @@ public struct GhostGate: Sendable, Equatable, Codable {
     /// Orizzontale, rivolta verso la stanza.
     public let normal: SIMD3<Float>
     public let width: Float
-    /// Altezza da cui esce il fantasma. Zero per una porta.
-    public let sill: Float
+    /// Quota del bordo basso del vano. Zero per una porta.
+    public let bottom: Float
+    /// Altezza del vano, dal bordo basso a quello alto.
+    public let height: Float
+
+    public static let heights: ClosedRange<Float> = 0.4...3
+    public static let bottoms: ClosedRange<Float> = 0...2.2
+
+    /// Altezza da cui esce il fantasma. Un tetto, o da una finestra alta uscirebbe con la testa nel soffitto.
+    public var sill: Float { kind == .door ? 0 : min(1.1, max(0, bottom - 0.35)) }
+    /// Quota del bordo alto.
+    public var top: Float { bottom + height }
 
     public init?(kind: Kind, first: SIMD3<Float>, second: SIMD3<Float>, viewer: SIMD3<Float>, floor: Float) {
         let values = [first.x, first.y, first.z, second.x, second.y, second.z, viewer.x, viewer.y, viewer.z, floor]
@@ -30,13 +40,74 @@ public struct GhostGate: Sendable, Equatable, Codable {
         self.normal = normal
         self.width = width
         center = SIMD3<Float>(middle.x, floor, middle.z)
-        sill = kind == .door ? 0 : min(1.1, max(0, middle.y - floor - 0.9))
+        bottom = kind == .door ? 0 : 0.35 + min(1.1, max(0, middle.y - floor - 0.9))
+        height = Self.standardHeight(kind)
+    }
+
+    private init(kind: Kind, center: SIMD3<Float>, normal: SIMD3<Float>, width: Float, bottom: Float, height: Float) {
+        self.kind = kind
+        self.center = center
+        self.normal = normal
+        self.width = width
+        self.bottom = kind == .door ? 0 : min(Self.bottoms.upperBound, max(Self.bottoms.lowerBound, bottom))
+        self.height = min(Self.heights.upperBound, max(Self.heights.lowerBound, height))
+    }
+
+    private static func standardHeight(_ kind: Kind) -> Float { kind == .door ? 2.05 : 1.25 }
+
+    /// Lo stesso ingresso con altre misure. Numeri senza senso lo lasciano com'e'.
+    public func shaped(bottom: Float, height: Float) -> GhostGate {
+        guard bottom.isFinite, height.isFinite else { return self }
+        return GhostGate(kind: kind, center: center, normal: normal, width: width, bottom: bottom, height: height)
+    }
+
+    /// Da porta a finestra e viceversa, con le misure consuete del nuovo tipo.
+    public func changed(to kind: Kind) -> GhostGate {
+        guard kind != self.kind else { return self }
+        return GhostGate(kind: kind, center: center, normal: normal, width: width, bottom: 0.9, height: Self.standardHeight(kind))
+    }
+
+    /// La quota a cui uno sguardo attraversa il piano del vano. Assente se guarda altrove.
+    public func level(origin: SIMD3<Float>, direction: SIMD3<Float>) -> Float? {
+        let across = simd_dot(direction, normal)
+        guard abs(across) > 0.05 else { return nil }
+        let distance = simd_dot(center - origin, normal) / across
+        guard distance.isFinite, distance > 0 else { return nil }
+        let point = origin + direction * distance
+        let side = SIMD3<Float>(normal.z, 0, -normal.x)
+        guard abs(simd_dot(point - center, side)) < width / 2 + 0.5 else { return nil }
+        return point.y - center.y
+    }
+
+    private enum CodingKeys: String, CodingKey { case kind, center, normal, width, bottom, height, sill }
+
+    /// Le case salvate prima della 0.10.0 hanno solo `sill`: vano di misure fisse sopra quella quota.
+    public init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        kind = try values.decode(Kind.self, forKey: .kind)
+        center = try values.decode(SIMD3<Float>.self, forKey: .center)
+        normal = try values.decode(SIMD3<Float>.self, forKey: .normal)
+        width = try values.decode(Float.self, forKey: .width)
+        let old = try values.decodeIfPresent(Float.self, forKey: .sill) ?? 0
+        bottom = try values.decodeIfPresent(Float.self, forKey: .bottom) ?? (kind == .door ? 0 : old + 0.35)
+        height = try values.decodeIfPresent(Float.self, forKey: .height) ?? Self.standardHeight(kind)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var values = encoder.container(keyedBy: CodingKeys.self)
+        try values.encode(kind, forKey: .kind)
+        try values.encode(center, forKey: .center)
+        try values.encode(normal, forKey: .normal)
+        try values.encode(width, forKey: .width)
+        try values.encode(bottom, forKey: .bottom)
+        try values.encode(height, forKey: .height)
     }
 
     /// Un salvataggio rovinato non deve portare in partita numeri senza senso.
     public var isValid: Bool {
-        let values = [center.x, center.y, center.z, normal.x, normal.y, normal.z, width, sill]
-        return values.allSatisfy(\.isFinite) && (0.35...3.5).contains(width) && abs(simd_length(normal) - 1) < 0.01
+        let values = [center.x, center.y, center.z, normal.x, normal.y, normal.z, width, bottom, height]
+        return values.allSatisfy(\.isFinite) && (0.35...3.5).contains(width) && Self.bottoms.contains(bottom)
+            && Self.heights.contains(height) && abs(simd_length(normal) - 1) < 0.01
     }
 
     /// Positivo dentro la stanza.

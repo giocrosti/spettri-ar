@@ -126,6 +126,10 @@ public struct GhostHorde: Sendable {
     public private(set) var serials = [Int](repeating: 0, count: GhostHorde.capacity)
     public private(set) var waiting: [GhostKind]
     private var sinceEntry: [Float]
+    /// A che entrata e' toccata a ogni ingresso; zero se ancora mai.
+    private var lastEntry: [Int]
+    /// L'ingresso da cui si comincia.
+    private let first: Int
     private var lastTurn = [Int](repeating: 0, count: GhostHorde.capacity)
     private var turns = 0
     private var rest: Float = 0
@@ -133,12 +137,15 @@ public struct GhostHorde: Sendable {
     private var spawned = 0
     private var miniRest: Float = 0
 
-    public init(gates: [GhostGate], rules: WaveRules) {
+    public init(gates: [GhostGate], rules: WaveRules, first: Int = 0) {
         self.gates = gates
         self.rules = rules
         waiting = gates.isEmpty ? [] : rules.lineup
+        let first = gates.isEmpty ? 0 : max(0, first) % gates.count
+        self.first = first
+        lastEntry = [Int](repeating: 0, count: gates.count)
         // Il primo entra subito, gli altri ingressi si svegliano sfalsati.
-        sinceEntry = gates.indices.map { rules.entryInterval * (1 - 0.5 * Float($0)) }
+        sinceEntry = gates.indices.map { rules.entryInterval * (1 - 0.5 * Float(($0 - first + gates.count) % gates.count)) }
     }
 
     public var living: Int { slots.filter { $0?.alive == true }.count }
@@ -218,8 +225,14 @@ public struct GhostHorde: Sendable {
     }
 
     private mutating func admit(_ dt: Float) {
-        for gate in gates.indices {
-            sinceEntry[gate] += dt
+        for gate in gates.indices { sinceEntry[gate] += dt }
+        // Tocca a chi non fa entrare nessuno da piu' tempo. Scorrendoli sempre dal primo, a stanza piena
+        // ogni posto che si liberava andava a lui, e gli altri ingressi restavano deserti.
+        let count = gates.count
+        let queue = gates.indices.sorted {
+            (lastEntry[$0], ($0 - first + count) % count) < (lastEntry[$1], ($1 - first + count) % count)
+        }
+        for gate in queue {
             guard standingCrowd < rules.crowd, sinceEntry[gate] >= rules.entryInterval,
                   let slot = slots[..<Self.big].firstIndex(where: { $0 == nil }),
                   let next = waiting.firstIndex(where: {
@@ -235,6 +248,7 @@ public struct GhostHorde: Sendable {
             serials[slot] += 1
             lastTurn[slot] = 0
             spawned += 1
+            lastEntry[gate] = spawned
             sinceEntry[gate] = 0
         }
     }

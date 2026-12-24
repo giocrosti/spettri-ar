@@ -3,15 +3,17 @@ import UIKit
 import VectorARCore
 import simd
 
-/// Cornice fredda attorno all'ingresso. Cio' che sta oltre la soglia lo taglia
+/// Cornice rosso scuro accesa attorno all'ingresso. Cio' che sta oltre la soglia lo taglia
 /// GhostVisual: una maschera davanti al vano si aggirava guardando di lato.
 @MainActor
 final class GhostGateVisual {
     private let root = AnchorEntity(world: SIMD3<Float>.zero)
 
-    init(gate: GhostGate, virtual: Bool) {
-        let height: Float = gate.kind == .door ? 2.05 : 1.25
-        let base = gate.kind == .door ? Float(0) : gate.sill + 0.35
+    enum Look { case open, closed, chosen }
+
+    init(gate: GhostGate, virtual: Bool, look: Look) {
+        let height = gate.height
+        let base = gate.bottom
         root.name = "ghostGate"
         root.position = gate.center
         root.orientation = simd_quatf(angle: atan2(gate.normal.x, gate.normal.z), axis: [0, 1, 0])
@@ -29,17 +31,42 @@ final class GhostGateVisual {
             root.addChild(panel)
         }
 
-        var glow = UnlitMaterial(color: UIColor(red: 0.55, green: 0.83, blue: 1, alpha: 1))
-        glow.blending = .transparent(opacity: .init(floatLiteral: 0.65))
-        let bar: Float = 0.012
-        func add(_ size: SIMD3<Float>, _ position: SIMD3<Float>) {
-            let entity = ModelEntity(mesh: .generateBox(size: size), materials: [glow])
-            entity.position = position
-            root.addChild(entity)
+        // Un rosso scuro da solo si perderebbe contro un muro in ombra: il filo al centro resta vivo e
+        // l'alone sfuma attorno, a strati, perche' qui non c'e' nessun filtro che lo allarghi.
+        let layers: [(half: Float, color: UIColor, opacity: Float)] = switch look {
+        case .open: [(0.070, UIColor(red: 0.45, green: 0, blue: 0.01, alpha: 1), 0.16),
+                     (0.040, UIColor(red: 0.55, green: 0, blue: 0.02, alpha: 1), 0.30),
+                     (0.020, UIColor(red: 0.65, green: 0.01, blue: 0.02, alpha: 1), 0.75),
+                     (0.005, UIColor(red: 1, green: 0.16, blue: 0.12, alpha: 1), 1)]
+        case .chosen: [(0.095, UIColor(red: 0.65, green: 0, blue: 0.02, alpha: 1), 0.26),
+                       (0.055, UIColor(red: 0.80, green: 0.02, blue: 0.03, alpha: 1), 0.50),
+                       (0.028, UIColor(red: 0.95, green: 0.08, blue: 0.06, alpha: 1), 0.90),
+                       (0.010, UIColor(red: 1, green: 0.80, blue: 0.70, alpha: 1), 1)]
+        case .closed: [(0.015, UIColor(white: 0.5, alpha: 1), 0.55)]
         }
-        for side in [Float(-1), 1] { add([bar, height, bar], [side * gate.width / 2, base + height / 2, 0.02]) }
-        add([gate.width, bar, bar], [0, base + height, 0.02])
-        if gate.kind == .window { add([gate.width, bar, bar], [0, base, 0.02]) }
+        for (index, layer) in layers.enumerated() {
+            #if targetEnvironment(simulator)
+            // Il disegno del simulatore legge la trasparenza dal colore.
+            var glow = UnlitMaterial(color: layer.color.withAlphaComponent(CGFloat(layer.opacity)))
+            #else
+            var glow = UnlitMaterial(color: layer.color)
+            #endif
+            glow.blending = .transparent(opacity: .init(floatLiteral: layer.opacity))
+            let depth = 0.02 + Float(index) * 0.002
+            func add(_ size: SIMD2<Float>, _ position: SIMD2<Float>) {
+                let entity = ModelEntity(mesh: .generateBox(size: [size.x, size.y, 0.001]), materials: [glow])
+                entity.position = [position.x, position.y, depth]
+                root.addChild(entity)
+            }
+            // Le barre si toccano senza sovrapporsi, o negli angoli l'alone verrebbe doppio.
+            let half = layer.half
+            let low = gate.kind == .door ? Float(0) : base - half
+            let high = base + height + half
+            for side in [Float(-1), 1] { add([half * 2, high - low], [side * gate.width / 2, (high + low) / 2]) }
+            let inner = max(0.01, gate.width - half * 2)
+            add([inner, half * 2], [0, base + height])
+            if gate.kind == .window { add([inner, half * 2], [0, base]) }
+        }
     }
 
     func show(in view: ARView) { view.scene.addAnchor(root) }

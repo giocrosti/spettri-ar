@@ -32,13 +32,15 @@ struct GhostTrialScreen: View {
     @State private var firing = false
     @State private var confirmReset = false
     @State private var confirmSave = false
+    @State private var naming = false
+    @State private var name = ""
     @State private var aimPress: (start: Date, wasAiming: Bool)?
     @State private var slapFlash = 0.0
     @State private var hitFlash = 0.0
     private let ice = Color(red: 0.72, green: 0.90, blue: 1)
 
-    init(virtual: Bool, restoring: Bool = false) {
-        _trial = StateObject(wrappedValue: GhostTrial(virtual: virtual, restoring: restoring))
+    init(virtual: Bool, saved: HouseInfo? = nil) {
+        _trial = StateObject(wrappedValue: GhostTrial(virtual: virtual, saved: saved))
     }
 
     private var state: GhostTrialState { trial.state }
@@ -51,7 +53,7 @@ struct GhostTrialScreen: View {
             RadialGradient(colors: [.clear, .red.opacity(0.75)], center: .center, startRadius: 90, endRadius: 460)
                 .opacity(max(slapFlash, state.stage == .playing && state.health <= 50 ? 0.35 : 0))
                 .ignoresSafeArea().allowsHitTesting(false)
-            if [.firstEdge, .secondEdge, .crate, .playing].contains(state.stage) && state.panel == nil { reticle.ignoresSafeArea().allowsHitTesting(false) }
+            if [.firstEdge, .secondEdge, .crate, .editing, .playing].contains(state.stage) && state.panel == nil { reticle.ignoresSafeArea().allowsHitTesting(false) }
             if let bearing = state.bearing { direction(bearing).allowsHitTesting(false) }
             VStack {
                 top
@@ -186,6 +188,18 @@ struct GhostTrialScreen: View {
                 action("Posa la cassa", "shippingbox.fill", id: "ghost.place") { trial.placeCrate() }
                 action("Annulla", "xmark", id: "ghost.cancel", quiet: true) { trial.cancelPlacement() }
             }
+        case .editing:
+            // A sinistra e stretto: al centro resta in vista il vano che si sta cambiando.
+            HStack(alignment: .bottom) {
+                LayoutEditor(layout: state.layout, selected: state.selected, closed: state.closed,
+                             select: { trial.select($0) }, replace: { trial.replaceGate($0, with: $1) },
+                             removeGate: { trial.removeGate($0) }, removeCrate: { trial.removeCrate($0) },
+                             aim: { trial.aimEdge($0, top: $1) })
+                    .frame(width: 310, height: 250)
+                    .padding(8).background(.black.opacity(0.6), in: RoundedRectangle(cornerRadius: 16))
+                Spacer()
+                action("Fatto", "checkmark", id: "ghost.done") { trial.finishEditing() }
+            }
         case .ready:
             VStack(spacing: 10) { setup; startRow("Inizia", id: "ghost.start") }
         case .playing:
@@ -232,7 +246,11 @@ struct GhostTrialScreen: View {
             action("Cassa \(state.crates)/\(GhostTrial.maxCrates)", "shippingbox", id: "ghost.crate", quiet: true) { trial.addCrate() }
                 .disabled(state.crates >= GhostTrial.maxCrates).opacity(state.crates < GhostTrial.maxCrates ? 1 : 0.45)
                 .accessibilityLabel("Aggiungi cassa")
+            action("Modifica", "slider.horizontal.3", id: "ghost.edit", quiet: true) { trial.edit() }
+                .accessibilityLabel("Modifica ingressi e casse")
             action("Azzera", "trash", id: "ghost.reset", quiet: true) { confirmReset = true }
+                // Solo il cestino: con cinque scritte la fila non starebbe sullo schermo.
+                .labelStyle(.iconOnly)
             if state.frozen {
                 action("Amplia", "plus.viewfinder", id: "ghost.expand", quiet: true) { trial.expandMap() }
                     .accessibilityLabel("Aggiungi stanze alla mappa")
@@ -248,16 +266,27 @@ struct GhostTrialScreen: View {
         HStack {
             levelPicker
             if !trial.virtual && !state.houseSaved {
-                action("Salva casa", "square.and.arrow.down", id: "ghost.save", quiet: true) {
-                    if HouseRecord.exists { confirmSave = true } else { trial.saveHouse() }
+                action("Salva mappa", "square.and.arrow.down", id: "ghost.save", quiet: true) {
+                    if state.mapName == nil { askName() } else { confirmSave = true }
                 }
-                .confirmationDialog("Sostituire la casa già salvata?", isPresented: $confirmSave, titleVisibility: .visible) {
-                    Button("Sostituisci", role: .destructive) { trial.saveHouse() }
+                .confirmationDialog("Come salvo la mappa ampliata?", isPresented: $confirmSave, titleVisibility: .visible) {
+                    Button("Aggiorna “\(state.mapName ?? "")”") { trial.saveHouse() }
+                    Button("Salva come nuova") { askName() }
                     Button("Annulla", role: .cancel) {}
+                }
+                .alert("Nome della mappa", isPresented: $naming) {
+                    TextField("Nome", text: $name)
+                    Button("Annulla", role: .cancel) {}
+                    Button("Salva") { trial.saveHouse(as: name) }
                 }
             }
             action(title, "moon.stars.fill", id: id) { trial.start() }
         }
+    }
+
+    private func askName() {
+        name = HouseRecord.freeName()
+        naming = true
     }
 
     private var ammunition: some View {
@@ -395,8 +424,7 @@ struct GhostTrialScreen: View {
 }
 
 struct GhostHomeView: View {
-    @State private var saved = HouseRecord.exists
-    @State private var confirmDelete = false
+    @State private var maps: [HouseInfo] = []
 
     var body: some View {
         NavigationStack {
@@ -415,20 +443,14 @@ struct GhostHomeView: View {
                               systemImage: "exclamationmark.triangle.fill")
                             .font(.footnote).foregroundStyle(.orange)
                     }.frame(maxWidth: .infinity, alignment: .leading)
-                    VStack(spacing: 14) {
-                        if saved {
-                            HStack(spacing: 10) {
-                                NavigationLink { GhostTrialScreen(virtual: false, restoring: true) } label: {
-                                    row("Casa salvata", "house.fill", main: true)
-                                }.accessibilityIdentifier("home.saved")
-                                Button { confirmDelete = true } label: {
-                                    Image(systemName: "trash").font(.headline).frame(width: 52, height: 52)
-                                        .foregroundStyle(.white)
-                                        .background(Color.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 14))
-                                }.accessibilityLabel("Elimina la casa salvata").accessibilityIdentifier("home.delete")
-                            }
+                    VStack(spacing: 10) {
+                        if let last = maps.first {
+                            NavigationLink { GhostTrialScreen(virtual: false, saved: last) } label: { row("Gioca: \(last.name)", "house.fill", main: true) }
+                                .accessibilityIdentifier("home.saved")
+                            NavigationLink { MapsScreen() } label: { row("Le mie mappe (\(maps.count))", "map.fill", main: false) }
+                                .accessibilityIdentifier("home.maps")
                         }
-                        NavigationLink { GhostTrialScreen(virtual: false) } label: { row(saved ? "Nuova mappa" : "Gioca a casa tua", "arkit", main: !saved) }
+                        NavigationLink { GhostTrialScreen(virtual: false) } label: { row(maps.isEmpty ? "Gioca a casa tua" : "Nuova mappa", "arkit", main: maps.isEmpty) }
                             .accessibilityIdentifier("home.play")
                         NavigationLink { GhostTrialScreen(virtual: true) } label: { row("Stanza virtuale", "cube.transparent", main: false) }
                             .accessibilityIdentifier("home.virtual")
@@ -437,13 +459,11 @@ struct GhostHomeView: View {
                     }.frame(maxWidth: 360)
                 }.frame(maxWidth: 860).padding(24)
             }.navigationBarHidden(true)
-            .onAppear { saved = HouseRecord.exists }
-            .confirmationDialog("Eliminare la mappa della casa da questo iPhone?", isPresented: $confirmDelete, titleVisibility: .visible) {
-                Button("Elimina", role: .destructive) {
-                    try? HouseRecord.delete()
-                    saved = HouseRecord.exists
-                }
-                Button("Annulla", role: .cancel) {}
+            .onAppear {
+                #if DEBUG && targetEnvironment(simulator)
+                if maps.isEmpty, ProcessInfo.processInfo.arguments.contains("-SampleMaps") { HouseRecord.makeSamples() }
+                #endif
+                maps = HouseRecord.list()
             }
         }.preferredColorScheme(.dark)
     }
@@ -451,11 +471,11 @@ struct GhostHomeView: View {
     private func row(_ title: String, _ icon: String, main: Bool) -> some View {
         HStack(spacing: 14) {
             Image(systemName: icon).font(.title3).frame(width: 30)
-            Text(title).font(.headline)
+            Text(title).font(.headline).lineLimit(1)
             Spacer()
             Image(systemName: "chevron.right").font(.caption)
         }
-        .padding(17)
+        .padding(.horizontal, 17).padding(.vertical, 13)
         .foregroundStyle(main ? Color.black : Color.white)
         .background(main ? Color(red: 0.72, green: 0.90, blue: 1) : Color.white.opacity(0.07),
                     in: RoundedRectangle(cornerRadius: 14))
