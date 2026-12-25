@@ -53,7 +53,7 @@ I segnali di conferma, impatto e rottura dello scudo sono sintesi originali di S
 
 ## Modelli delle otto armi
 
-Modelli scaricati da Sketchfab, tutti con licenza [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Modifiche: orientamento e scala, divisione in parti mobili, rimozione di accessori, scritte e marchi, texture ridotte, aggiunta di tacche di mira, punto rosso, calci, caricatori e anelli. Le stesse modifiche valgono per le immagini in Resources/WeaponArt, comprese le cartucce, prese dal modello m45. Lo stesso elenco e' nel gioco, in Impostazioni, Crediti.
+Modelli scaricati da Sketchfab, tutti con licenza [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Modifiche: orientamento e scala, divisione in parti mobili, rimozione di accessori, scritte e marchi, texture ridotte, aggiunta di tacche di mira, punto rosso, calci, caricatori e anelli, vernici su alcune parti. Le stesse modifiche valgono per le immagini in Resources/WeaponArt e Resources/StoreArt, comprese le cartucce, prese dal modello m45. Lo stesso elenco e' nel gioco, in Impostazioni, Crediti.
 
 | Arma | Titolo originale | Autore |
 | --- | --- | --- |
