@@ -14,16 +14,22 @@ extension UIColor {
 /// caricatore tengono la texture vera, e un'arma tutta di un colore sembrerebbe finta.
 @MainActor
 enum WeaponSkin {
-    private struct Coat { let base: TextureResource, roughness: TextureResource, metallic: TextureResource, glow: TextureResource? }
+    @MainActor private struct Coat { let base: TextureResource, roughness: TextureResource, metallic: TextureResource, glow: TextureResource? }
 
     private static let logger = Logger(subsystem: "it.vectorar.game", category: "WeaponSkin")
     private static var coats: [String: Coat] = [:]
     private static var recent: [String] = []
+    /// Quelle in lavorazione: chi arriva nel frattempo aspetta la stessa invece di rifarla.
+    private static var working: [String: Task<Coat?, Never>] = [:]
     /// Le pelli con pezzi da verniciare; di solito e' una sola.
     private static let skins: [WeaponKind: [Int]] = [.ar556: [0, 1], .smg9: [1], .sg12: [1]]
 
     static func file(_ name: String, _ type: String, in folder: String = "WeaponPaint") -> URL? {
         Bundle.main.url(forResource: name, withExtension: type, subdirectory: folder) ?? Bundle.main.url(forResource: name, withExtension: type)
+    }
+
+    static func isReady(_ paint: WeaponPaint, kind: WeaponKind) -> Bool {
+        paint == .original || (skins[kind] ?? [0]).allSatisfy { coats["\(kind.rawValue)_Skin\($0).\(paint.rawValue)"] != nil }
     }
 
     static func apply(_ paint: WeaponPaint, to asset: Entity, kind: WeaponKind) async {
@@ -67,9 +73,19 @@ enum WeaponSkin {
         // Una trentina di megabyte l'una: restano solo quelle delle armi nello zaino.
         while recent.count > 5 { coats[recent.removeFirst()] = nil }
         if let coat = coats[key] { return coat }
+        if let work = working[key] { return await work.value }
+        let work = Task { await make(paint, kind, skin, name) }
+        working[key] = work
+        let coat = await work.value
+        working[key] = nil
+        if let coat, recent.contains(key) { coats[key] = coat }
+        return coat
+    }
+
+    private static func make(_ paint: WeaponPaint, _ kind: WeaponKind, _ skin: Int, _ name: String) async -> Coat? {
         guard let weapon = file(kind.configuration.model, "usdz", in: "Weapons"), let guide = file(name, "jpg"), let wrap = file(name, "wrap"),
               let pattern = file("pattern_\(paint.rawValue)", "jpg") else {
-            logger.error("Missing paint files: \(key, privacy: .public)")
+            logger.error("Missing paint files: \(name, privacy: .public)")
             return nil
         }
         #if targetEnvironment(simulator)
@@ -85,13 +101,11 @@ enum WeaponSkin {
               let base = try? await TextureResource(image: drawn.base, options: .init(semantic: .color)),
               let roughness = try? await TextureResource(image: drawn.roughness, options: .init(semantic: .raw)),
               let metallic = try? await TextureResource(image: drawn.metallic, options: .init(semantic: .raw)) else {
-            logger.error("Could not paint: \(key, privacy: .public)")
+            logger.error("Could not paint: \(name, privacy: .public)")
             return nil
         }
         var glow: TextureResource?
         if let light = drawn.glow { glow = try? await TextureResource(image: light, options: .init(semantic: .color)) }
-        let coat = Coat(base: base, roughness: roughness, metallic: metallic, glow: glow)
-        if recent.contains(key) { coats[key] = coat }
-        return coat
+        return Coat(base: base, roughness: roughness, metallic: metallic, glow: glow)
     }
 }

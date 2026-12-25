@@ -25,6 +25,8 @@ final class VectorARUITests: XCTestCase {
         let app = launch()
         app.buttons["home.start"].tap()
         let play = app.buttons["home.play"]
+        // E' la prima prova a girare: appena acceso, il simulatore a volte perde il primo tocco.
+        if !play.waitForExistence(timeout: 10) { app.buttons["home.start"].tap() }
         XCTAssertTrue(play.waitForExistence(timeout: 20))
         play.tap()
         let message = app.staticTexts["ghost.message"]

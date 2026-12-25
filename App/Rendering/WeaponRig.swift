@@ -93,10 +93,15 @@ final class WeaponRig {
             guard let candidate else { return }
             let paint = ProfileStore.shared.profile.paint(candidate.kind)
             let asset = await WeaponModel.load(kind: candidate.kind)
-            if let asset { await WeaponSkin.apply(paint, to: asset, kind: candidate.kind) }
+            // Se la vernice non e' ancora pronta l'arma arriva in mano lo stesso, e si colora un attimo dopo:
+            // aspettarla vorrebbe dire cominciare la partita a mani vuote.
+            let ready = WeaponSkin.isReady(paint, kind: candidate.kind)
+            if ready, let asset { await WeaponSkin.apply(paint, to: asset, kind: candidate.kind) }
             guard !Task.isCancelled, let self, self.model === candidate else { return }
             guard let asset else { candidate.showFallback(); return }
-            if candidate.install(asset: asset, paint: paint) { self.applyPose() } else { candidate.showFallback() }
+            guard candidate.install(asset: asset, paint: paint) else { candidate.showFallback(); return }
+            self.applyPose()
+            if !ready { await WeaponSkin.apply(paint, to: asset, kind: candidate.kind) }
         }
     }
 

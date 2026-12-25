@@ -23,4 +23,21 @@ final class GhostPerformanceTests: XCTestCase {
         }
         #endif
     }
+
+    /// Quanto ci mette una vernice a grandezza piena: nel frattempo l'arma si vede coi colori originali.
+    func testPaintTime() throws {
+        #if DEBUG
+        throw XCTSkip("Misura valida solo in release")
+        #else
+        let resources = (0..<4).reduce(URL(fileURLWithPath: #filePath)) { url, _ in url.deletingLastPathComponent() }.appendingPathComponent("Resources")
+        for (name, skin) in [("p9", 0), ("pdw57", 0), ("ar556", 1)] {
+            let file = resources.appendingPathComponent("WeaponPaint/\(name)_Skin\(skin)")
+            let start = ContinuousClock.now
+            let coat = PaintShop.coat(weapon: resources.appendingPathComponent("Weapons/\(name).usdz"), skin: skin, guide: file.appendingPathExtension("jpg"),
+                                      wrap: file.appendingPathExtension("wrap"), pattern: resources.appendingPathComponent("WeaponPaint/pattern_ecto.jpg"), paint: .ecto)
+            print("VERNICIATURA \(name): \(start.duration(to: .now)), lato \(coat?.base.width ?? 0)")
+            XCTAssertNotNil(coat)
+        }
+        #endif
+    }
 }

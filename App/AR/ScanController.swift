@@ -78,6 +78,8 @@ final class ScanController: ObservableObject {
     fileprivate func connect(_ view: ARView) {
         self.view = view
         DroneVisual.prewarm()
+        // La pistola e' l'arma con cui si comincia: modello e vernice devono essere pronti prima di "Inizia".
+        WeaponRig.preload(.p9)
         debugRenderer.connect(view)
         if virtual {
             room = VirtualRoom(view: view)
