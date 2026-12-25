@@ -566,8 +566,8 @@ public struct Ghost: Sendable {
         let ways = [velocity, forward, SIMD2<Float>(velocity.x, 0), SIMD2<Float>(0, velocity.y)]
         if let way = ways.first(where: { simd_length($0) > 0.02 && may(ground + $0 * dt, wall: wall, blocked: blocked) }) {
             ground += way * dt
-        } else if sinceMilestone > 0.6, length > 0.01, grazes(delta / length, wall: wall) {
-            // Uno spigolo sulla strada, non una parete: mezzo passo e lo ha superato.
+        } else if complete || guided, sinceMilestone > 0.6, length > 0.01, grazes(delta / length, wall: wall) {
+            // Uno spigolo su una strada che arriva davvero: mezzo passo e lo ha superato. Senza strada e' una parete.
             ground += delta / length * (tuning.speed * dt)
         } else if simd_length(velocity) > 0.02 {
             velocity = .zero
