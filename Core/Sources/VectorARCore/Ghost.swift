@@ -707,6 +707,8 @@ public enum GhostPath {
                     let step = size * (dx != 0 && dz != 0 ? 1.4142 : 1)
                     let cost = costs[current, default: 0] + step
                     guard cost < costs[next, default: .infinity] else { continue }
+                    // Fra una cella e l'altra ci stava un muro sottile, e la strada gli passava attraverso.
+                    guard !wall((point(current) + point(next)) / 2) else { continue }
                     costs[next] = cost
                     parents[next] = current
                     // Un po' di fretta verso l'arrivo: meno celle visitate, giri lunghi ancora possibili.
