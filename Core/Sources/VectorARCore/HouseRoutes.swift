@@ -19,7 +19,9 @@ public struct HouseRoutes: Sendable {
     private let width: Int
     private let depth: Int
     /// Zero dove non si passa.
-    private let costs: [Int32]
+    private var costs: [Int32]
+    /// Angoli percorribili ma separati dal resto: chi ci finisce non e' raggiungibile da nessuno.
+    private var islands: [Bool]
     private var distances: [Int32]
     private var aimed: SIMD2<Float>?
 
@@ -29,6 +31,7 @@ public struct HouseRoutes: Sendable {
             width = 0
             depth = 0
             costs = []
+            islands = []
             distances = []
             return
         }
@@ -67,7 +70,36 @@ public struct HouseRoutes: Sendable {
         self.width = width
         self.depth = depth
         self.costs = costs
+        islands = [Bool](repeating: false, count: width * depth)
         distances = [Int32](repeating: Self.unreached, count: width * depth)
+    }
+
+    /// Le strade di una partita: solo la parte di casa che comprende `home`, un ingresso. Una nicchia fra due
+    /// mobili, presa per partenza perche' vicina al giocatore, farebbe sembrare irraggiungibile tutta la casa.
+    public init(plan: FloorPlan, home: SIMD2<Float>) {
+        self.init(plan: plan)
+        aim(at: home)
+        guard aimed != nil else { return }
+        for index in costs.indices where costs[index] > 0 && distances[index] == Self.unreached {
+            costs[index] = 0
+            islands[index] = true
+        }
+        aimed = nil
+        distances = [Int32](repeating: Self.unreached, count: width * depth)
+    }
+
+    /// Vero se da questo punto esatto c'e' strada, senza accontentarsi di una cella vicina oltre un muro.
+    func joins(_ point: SIMD2<Float>) -> Bool {
+        guard let cell = column(point), cell.x >= 0, cell.z >= 0, cell.x < width, cell.z < depth else { return false }
+        return distances[cell.z * width + cell.x] != Self.unreached
+    }
+
+    /// Falso quando il giocatore sta dove la mappa crede che non si possa arrivare. Appoggiato a un muro va bene.
+    public func holds(_ player: SIMD2<Float>) -> Bool {
+        guard let cell = column(player), cell.x >= 0, cell.z >= 0, cell.x < width, cell.z < depth,
+              !islands[cell.z * width + cell.x],
+              let index = nearest(player, where: { costs[$0] > 0 }) else { return false }
+        return simd_distance(place(index), player) <= 0.45
     }
 
     private func column(_ point: SIMD2<Float>) -> (x: Int, z: Int)? {
@@ -103,7 +135,10 @@ public struct HouseRoutes: Sendable {
         if let aimed, simd_distance(aimed, player) < Self.tolerance { return }
         // Un mobile e' una buona partenza solo se accanto non c'e' pavimento libero.
         guard let start = nearest(player, where: { costs[$0] == Self.open || costs[$0] == Self.tight })
-            ?? nearest(player, where: { costs[$0] > 0 }) else { return }
+            ?? nearest(player, where: { costs[$0] > 0 })
+            // Fuori dalla mappa si va almeno al bordo piu' vicino: fermarsi sarebbe peggio.
+            ?? costs.indices.filter({ costs[$0] > 0 })
+                .min(by: { simd_distance(place($0), player) < simd_distance(place($1), player) }) else { return }
         aimed = player
         var distances = [Int32](repeating: Self.unreached, count: width * depth)
         // Costi piccoli e interi: secchielli a giro invece di una coda ordinata.

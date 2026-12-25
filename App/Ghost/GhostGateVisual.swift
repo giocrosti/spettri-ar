@@ -9,7 +9,7 @@ import simd
 final class GhostGateVisual {
     private let root = AnchorEntity(world: SIMD3<Float>.zero)
 
-    enum Look { case open, closed, chosen }
+    enum Look { case open, chosen }
 
     init(gate: GhostGate, virtual: Bool, look: Look, hue: DoorHue = .blood) {
         let height = gate.height
@@ -39,7 +39,6 @@ final class GhostGateVisual {
         let layers: [(half: Float, color: UIColor, opacity: Float)] = switch look {
         case .open: [(0.070, tint(0.56), 0.16), (0.040, tint(0.68), 0.30), (0.020, tint(0.65), 0.80), (0.005, tint(1), 1)]
         case .chosen: [(0.095, tint(0.8), 0.26), (0.055, tint(1), 0.50), (0.028, tint(1.18), 0.90), (0.010, tint(1, white: 0.75), 1)]
-        case .closed: [(0.015, UIColor(white: 0.5, alpha: 1), 0.55)]
         }
         for (index, layer) in layers.enumerated() {
             #if targetEnvironment(simulator)

@@ -110,6 +110,12 @@ public struct GhostGate: Sendable, Equatable, Codable {
             && Self.heights.contains(height) && abs(simd_length(normal) - 1) < 0.01
     }
 
+    /// Dove il fantasma finisce di entrare e comincia a muoversi.
+    public var landing: SIMD2<Float> {
+        let inside = center + normal * Ghost.emergeDepth
+        return [inside.x, inside.z]
+    }
+
     /// Positivo dentro la stanza.
     public func side(of point: SIMD3<Float>) -> Float { simd_dot(point - center, normal) }
 }

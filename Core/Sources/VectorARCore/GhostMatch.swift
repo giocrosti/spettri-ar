@@ -27,7 +27,7 @@ public struct GhostMatch: Sendable {
     public static let startingMoney = 100
 
     public let level: GhostLevel
-    public private(set) var gates: [GhostGate]
+    public let gates: [GhostGate]
     public private(set) var phase = Phase.pause
     public private(set) var wave = 0
     /// Secondi alla prossima ondata.
@@ -137,12 +137,6 @@ public struct GhostMatch: Sendable {
     private mutating func hurt(_ damage: Float) {
         guard phase != .lost, !harmless else { return }
         health.take(damage)
-    }
-
-    /// Gli ingressi da usare dalla prossima ondata: chi gioca cambia stanza, e con lui quelli collegati.
-    public mutating func open(_ gates: [GhostGate]) {
-        guard !gates.isEmpty else { return }
-        self.gates = gates
     }
 
     /// Salta l'attesa fra le ondate.

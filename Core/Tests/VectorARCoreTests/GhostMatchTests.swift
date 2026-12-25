@@ -100,18 +100,6 @@ final class GhostMatchTests: XCTestCase {
         }
     }
 
-    func testNextWaveUsesTheGatesOpenedInThePause() throws {
-        let doors = try gates()
-        var match = GhostMatch(level: .hard, gates: [doors[0]])
-        match.open([])
-        XCTAssertEqual(match.gates, [doors[0]])
-        match.open([doors[1]])
-        for _ in 0..<(60 * 6) { _ = step(&match) }
-        XCTAssertEqual(match.wave, 1)
-        XCTAssertTrue(match.horde.slots.compactMap { $0 }.allSatisfy { $0.gate == doors[1] })
-        XCTAssertGreaterThan(match.horde.living, 0)
-    }
-
     func testClearingAHordeReusesSlotsAndEnds() throws {
         let rules = WaveRules(level: .hard, wave: 6)
         var horde = GhostHorde(gates: try gates(), rules: rules)

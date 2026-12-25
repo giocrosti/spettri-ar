@@ -191,7 +191,7 @@ struct GhostTrialScreen: View {
         case .editing:
             // A sinistra e stretto: al centro resta in vista il vano che si sta cambiando.
             HStack(alignment: .bottom) {
-                LayoutEditor(layout: state.layout, selected: state.selected, closed: state.closed,
+                LayoutEditor(layout: state.layout, selected: state.selected,
                              select: { trial.select($0) }, replace: { trial.replaceGate($0, with: $1) },
                              removeGate: { trial.removeGate($0) }, removeCrate: { trial.removeCrate($0) },
                              aim: { trial.aimEdge($0, top: $1) })

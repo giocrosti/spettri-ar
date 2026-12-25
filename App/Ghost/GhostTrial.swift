@@ -25,7 +25,6 @@ struct GhostTrialState: Equatable {
     /// L'ingresso che si sta modificando.
     var selected: Int?
     /// Ingressi da cui, da dove sta chi gioca, nessuno potrebbe arrivare.
-    var closed: Set<Int> = []
     var tracking = true
     var gates = 0
     var crates = 0
@@ -114,14 +113,6 @@ final class GhostTrial: ObservableObject {
     private var screamVisual: ScreamVisual?
     private var throwVisual: ThrowVisual?
     private var trigger = false
-    /// Le partite di prova usano tutti gli ingressi, collegati o no.
-    private var keepsAllGates: Bool {
-        #if DEBUG && targetEnvironment(simulator)
-        return ProcessInfo.processInfo.arguments.contains { ["-LateWave", "-RedWave", "-Armory"].contains($0) }
-        #else
-        return false
-        #endif
-    }
     /// Un tocco piu' breve di un fotogramma deve sparare lo stesso.
     private var tapped = false
     private var chargeAnnounced = false
@@ -136,6 +127,11 @@ final class GhostTrial: ObservableObject {
     private var houseView: HouseView?
     private var plan: FloorPlan?
     private var routes: HouseRoutes?
+    /// La pianta su cui si gioca: quella della casa, coi varchi che le mancavano.
+    private var ground: FloorPlan?
+    /// Dove si e' provato l'ultima volta a raggiungere chi gioca, e se il calcolo e' ancora in corso.
+    private var sought: SIMD2<Float>?
+    private var seeking = false
     /// La mappa di ARKit da riconoscere: resta finche' il telefono non si e' ritrovato.
     private var startMap: ARWorldMap?
     private var loading = false
@@ -522,7 +518,6 @@ final class GhostTrial: ObservableObject {
         draft.crates = 0
         draft.layout = HouseRecord.Layout()
         draft.selected = nil
-        draft.closed = []
     }
 
     // MARK: - Modifica di ingressi e casse
@@ -579,7 +574,6 @@ final class GhostTrial: ObservableObject {
         guard draft.stage == .editing, gates.indices.contains(index) else { return }
         gates.remove(at: index)
         draft.selected = nil
-        draft.closed = []
         redrawGates()
         storeLayout()
         publish()
@@ -606,7 +600,7 @@ final class GhostTrial: ObservableObject {
     private func redrawGates() {
         for visual in gateVisuals { visual.remove() }
         gateVisuals = gates.indices.map { index in
-            let look: GhostGateVisual.Look = draft.selected == index ? .chosen : draft.closed.contains(index) ? .closed : .open
+            let look: GhostGateVisual.Look = draft.selected == index ? .chosen : .open
             let visual = GhostGateVisual(gate: gates[index], virtual: virtual, look: look, hue: ProfileStore.shared.profile.door)
             if let view { visual.show(in: view) }
             return visual
@@ -738,19 +732,16 @@ final class GhostTrial: ObservableObject {
 
     private func launch() {
         guard let view, let plan else { return }
-        // Da un ingresso che la mappa non collega non arriverebbe mai nessuno.
+        // Ogni ingresso scelto deve funzionare, anche dove la mappa ha preso un pensile per un muro.
         let eye = (room?.cameraMatrix ?? view.cameraTransform.matrix).columns.3
-        routes?.aim(at: [eye.x, eye.z])
-        let usable = connected()
-        guard !usable.isEmpty else {
-            settle()
-            draft.message = tr("Nessun ingresso è collegato a dove sei: amplia la mappa inquadrando pavimento e porte interne.", "No entrance connects to where you are: expand the map by pointing at the floor and inside doors.")
-            publish()
-            return
-        }
+        let joined = Self.join(plan, gates: gates, player: [eye.x, eye.z])
+        ground = joined.plan
+        routes = joined.routes
+        sought = nil
+        seeking = false
         // In una casa intera la cassa puo' essere due stanze piu' in la', e non si deve correre.
         let interval = plan.freeArea > 35 && !virtual ? GhostMatch.wavePause + 10 : GhostMatch.wavePause
-        var match = GhostMatch(level: level, gates: usable, interval: interval)
+        var match = GhostMatch(level: level, gates: gates, interval: interval)
         #if DEBUG && targetEnvironment(simulator)
         let arguments = ProcessInfo.processInfo.arguments
         if arguments.contains("-LateWave") { match = GhostMatch(level: level, gates: gates, money: 60_000, skipping: 4) }
@@ -802,23 +793,32 @@ final class GhostTrial: ObservableObject {
         nextMoan = now + 0.4
         clock = SimulationClock()
         draft.stage = .playing
-        draft.message = usable.count == gates.count ? tr("Stanno arrivando…", "They’re coming…")
-            : tr("Stanno arrivando. Gli ingressi grigi restano chiusi: la mappa non li collega a dove sei.", "They’re coming. Grey entrances stay shut: the map doesn’t connect them to you.")
+        draft.message = tr("Stanno arrivando…", "They’re coming…")
         publish()
     }
 
-    /// Gli ingressi da cui si arriva a piedi dove sta adesso chi gioca. Gli altri si spengono, o sembrerebbero guasti.
-    private func connected() -> [GhostGate] {
-        let open = gates.indices.filter { index in
-            let inside = gates[index].center + gates[index].normal * Ghost.emergeDepth
-            return routes?.distance(from: [inside.x, inside.z]) != nil
+    /// La casa vista dai fantasmi: da ogni ingresso si arriva a chi gioca.
+    private nonisolated static func join(_ plan: FloorPlan, gates: [GhostGate], player: SIMD2<Float>) -> (plan: FloorPlan, routes: HouseRoutes) {
+        let entries = gates.map(\.landing)
+        let joined = plan.linked(entries + [player])
+        return (joined, HouseRoutes(plan: joined, home: entries.first ?? player))
+    }
+
+    /// Chi gioca e' entrato dove la mappa non arriva: se c'e' lui ci si passa, e la mappa si corregge.
+    private func seek(_ player: SIMD2<Float>) {
+        guard !seeking, let ground, let routes, !routes.holds(player),
+              sought.map({ simd_distance($0, player) > 0.4 }) ?? true else { return }
+        seeking = true
+        sought = player
+        let gates = gates, visual = visuals.first
+        Task { [weak self] in
+            let joined = await Task.detached(priority: .userInitiated) { Self.join(ground, gates: gates, player: player) }.value
+            // Nel frattempo la partita puo' essere finita e ricominciata.
+            guard let self, self.visuals.first === visual else { return }
+            self.seeking = false
+            self.ground = joined.plan
+            self.routes = joined.routes
         }
-        let closed = open.isEmpty ? [] : Set(gates.indices).subtracting(open)
-        if closed != draft.closed {
-            draft.closed = closed
-            redrawGates()
-        }
-        return open.map { gates[$0] }
     }
 
     /// Versa nel profilo quel che non c'e' ancora. A ogni ondata, e non solo alla fine: chi esce a meta' non perde niente.
@@ -832,6 +832,7 @@ final class GhostTrial: ObservableObject {
 
     private func clearMatch() {
         if let match { bank(match) }
+        ground = nil
         rig.disconnect()
         effects.disconnect()
         for visual in visuals { visual.remove() }
@@ -1105,9 +1106,8 @@ final class GhostTrial: ObservableObject {
 
         guard var match, let world, let floor = gates.first?.center.y else { return }
         let started = ContinuousClock.now
+        seek([player.x, player.z])
         routes?.aim(at: [player.x, player.z])
-        // Nella pausa si cambia stanza: gli ingressi collegati si decidono quando parte l'ondata.
-        if match.phase == .pause, match.countdown <= elapsed, !keepsAllGates { match.open(connected()) }
         let paths = routes
         for _ in 0..<steps {
             let events = match.update(dt, player: player, sight: { world.clear($0, player) },
@@ -1261,10 +1261,7 @@ final class GhostTrial: ObservableObject {
         switch event {
         case .waveStarted(let wave):
             let count = match.horde.rules.count
-            let shut = draft.closed.count
             draft.message = tr("Ondata \(wave): \(count) fantasmi", "Wave \(wave): \(count) ghosts")
-                + (shut == 0 ? "" : shut == 1 ? tr(". Un ingresso grigio: da lì non si arriva a te.", ". One grey entrance: no way to you from there.")
-                    : tr(". \(shut) ingressi grigi: da lì non si arriva a te.", ". \(shut) grey entrances: no way to you from there."))
             haptics.play(.bonus)
         case .waveCleared(let wave, let bonus):
             draft.message = crates.isEmpty ? tr("Ondata \(wave) superata: +\(bonus) €", "Wave \(wave) cleared: +\(bonus) €")
@@ -1344,7 +1341,7 @@ final class GhostTrial: ObservableObject {
     /// Cosa c'e' in un punto del pavimento, secondo la pianta. Davanti al proprio ingresso telaio e
     /// tende arrivano in alto, ma non sono un muro.
     private func floorKind(_ place: SIMD2<Float>) -> FloorKind {
-        let kind = plan?.kind(place) ?? .free
+        let kind = (ground ?? plan)?.kind(place) ?? .free
         guard kind == .wall else { return kind }
         let threshold = gates.contains { gate in
             let offset = SIMD3<Float>(place.x, gate.center.y, place.y) - gate.center

@@ -6,7 +6,6 @@ import VectorARCore
 struct LayoutEditor: View {
     let layout: HouseRecord.Layout
     let selected: Int?
-    var closed: Set<Int> = []
     let select: (Int?) -> Void
     let replace: (Int, GhostGate) -> Void
     let removeGate: (Int) -> Void
@@ -20,7 +19,7 @@ struct LayoutEditor: View {
             VStack(spacing: 7) {
                 ForEach(Array(layout.gates.enumerated()), id: \.offset) { index, gate in
                     row(title: "\(index + 1) · \(gate.kind == .door ? tr("Porta", "Door") : tr("Finestra", "Window"))",
-                        detail: closed.contains(index) ? tr("grigio: da qui non si arriva", "grey: no way in from here") : size(gate),
+                        detail: size(gate),
                         icon: gate.kind == .door ? "door.left.hand.open" : "window.vertical.open",
                         chosen: selected == index, id: "gate.\(index)",
                         tap: { select(selected == index ? nil : index) }, remove: { removeGate(index) })

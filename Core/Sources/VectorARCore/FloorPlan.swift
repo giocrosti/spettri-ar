@@ -42,13 +42,26 @@ public struct FloorPlan: Sendable, Equatable {
     public let floor: Float
     /// Metri quadri di celle libere.
     public let freeArea: Float
-    private let grid0X: Int
-    private let grid0Z: Int
-    private let width: Int
-    private let height: Int
-    private let cells: [FloorKind]
-    private let low: SIMD2<Float>
-    private let high: SIMD2<Float>
+    private var grid0X: Int
+    private var grid0Z: Int
+    private var width: Int
+    private var height: Int
+    private var cells: [FloorKind]
+    /// Che cosa rende muro ogni cella: serve a chi deve aprire un varco dove la mappa sbaglia.
+    private var barriers: [Barrier]
+    private var low: SIMD2<Float>
+    private var high: SIMD2<Float>
+
+    /// Dal piu' facile da smentire al piu' solido.
+    enum Barrier: Sendable, Equatable {
+        case none
+        /// Libero, ma troppo vicino a un muro per starci: gli stipiti di una porta stretta.
+        case squeeze
+        /// Nessuno ci ha mai puntato il LiDAR.
+        case unseen
+        /// Li' c'e' davvero una superficie.
+        case solid
+    }
 
     public var bounds: (low: SIMD2<Float>, high: SIMD2<Float>)? {   // world x,z; nil if empty
         if cells.isEmpty { return nil }
@@ -73,6 +86,7 @@ public struct FloorPlan: Sendable, Equatable {
             width = 0
             height = 0
             cells = []
+            barriers = []
             low = SIMD2<Float>(0, 0)
             high = SIMD2<Float>(0, 0)
             freeArea = 0
@@ -105,13 +119,18 @@ public struct FloorPlan: Sendable, Equatable {
         let ground = FloorPlan.dilate(layers.ground, grid: grid, radius: FloorPlan.groundRadius)
 
         var kinds = [FloorKind](repeating: .wall, count: count)
+        var barriers = [Barrier](repeating: .none, count: count)
         for n in 0..<count {
             // Senza suolo il LiDAR non ha mai guardato li': e' fuori casa.
-            if tall[n] || !ground[n] { continue }
+            if tall[n] || !ground[n] {
+                barriers[n] = layers.tall[n] ? .solid : ground[n] ? .squeeze : .unseen
+                continue
+            }
             kinds[n] = body[n] ? .furniture : .free
         }
         // Sotto una finestra o uno specchio il muro e' basso e sembrerebbe un mobile.
         for wall in walls { FloorPlan.reinforce(wall, grid: grid, kinds: &kinds) }
+        for n in 0..<count where kinds[n] == .wall && barriers[n] == .none { barriers[n] = .solid }
 
         var free = 0
         for kind in kinds where kind == .free { free += 1 }
@@ -121,6 +140,7 @@ public struct FloorPlan: Sendable, Equatable {
         width = grid.width
         height = grid.height
         cells = kinds
+        self.barriers = barriers
         low = lowest
         high = highest
         freeArea = Float(free) * FloorPlan.cell * FloorPlan.cell
@@ -144,6 +164,61 @@ public struct FloorPlan: Sendable, Equatable {
     }
     var size: (width: Int, height: Int) { (width, height) }
     func center(_ x: Int, _ z: Int) -> SIMD2<Float> { SIMD2<Float>(Float(x + grid0X), Float(z + grid0Z)) * FloorPlan.cell }
+
+    func barrier(_ x: Int, _ z: Int) -> Barrier { barriers[z * width + x] }
+    /// La cella di un punto, se sta nella griglia.
+    func index(_ point: SIMD2<Float>) -> (x: Int, z: Int)? {
+        let scaled: SIMD2<Float> = point / FloorPlan.cell
+        guard abs(scaled.x) < 1e6, abs(scaled.y) < 1e6 else { return nil }
+        let i: Int = Int(scaled.x.rounded()) - grid0X
+        let j: Int = Int(scaled.y.rounded()) - grid0Z
+        return i >= 0 && j >= 0 && i < width && j < height ? (i, j) : nil
+    }
+
+    /// Toglie il muro attorno a un punto. I mobili restano: si attraversano gia'.
+    mutating func open(_ point: SIMD2<Float>, radius: Float) {
+        guard let middle = index(point) else { return }
+        let span = Int((radius / FloorPlan.cell).rounded(.up))
+        for j in max(0, middle.z - span)...min(height - 1, middle.z + span) {
+            for i in max(0, middle.x - span)...min(width - 1, middle.x + span) {
+                let n: Int = j * width + i
+                guard cells[n] == .wall, simd_distance(center(i, j), point) <= radius else { continue }
+                cells[n] = .free
+                barriers[n] = .none
+            }
+        }
+    }
+
+    /// Allarga la griglia fin oltre un punto: chi gioca puo' entrare dove nessuno ha mappato.
+    mutating func grow(to point: SIMD2<Float>) {
+        guard !cells.isEmpty, FloorPlan.usable([point.x, 0, point.y]) else { return }
+        let lowest: SIMD2<Float> = simd_min(low, point - FloorPlan.margin)
+        let highest: SIMD2<Float> = simd_max(high, point + FloorPlan.margin)
+        guard lowest != low || highest != high else { return }
+        let firstX: Int = min(grid0X, Int(((lowest.x - FloorPlan.margin) / FloorPlan.cell).rounded(.down)))
+        let firstZ: Int = min(grid0Z, Int(((lowest.y - FloorPlan.margin) / FloorPlan.cell).rounded(.down)))
+        let lastX: Int = max(grid0X + width - 1, Int(((highest.x + FloorPlan.margin) / FloorPlan.cell).rounded(.up)))
+        let lastZ: Int = max(grid0Z + height - 1, Int(((highest.y + FloorPlan.margin) / FloorPlan.cell).rounded(.up)))
+        let wide: Int = lastX - firstX + 1
+        let deep: Int = lastZ - firstZ + 1
+        var kinds = [FloorKind](repeating: .wall, count: wide * deep)
+        var limits = [Barrier](repeating: .unseen, count: wide * deep)
+        for j in 0..<height {
+            for i in 0..<width {
+                let n: Int = (j + grid0Z - firstZ) * wide + i + grid0X - firstX
+                kinds[n] = cells[j * width + i]
+                limits[n] = barriers[j * width + i]
+            }
+        }
+        grid0X = firstX
+        grid0Z = firstZ
+        width = wide
+        height = deep
+        cells = kinds
+        barriers = limits
+        low = lowest
+        high = highest
+    }
 
     private static func usable(_ point: SIMD3<Float>) -> Bool {
         // Falso anche con NaN.
