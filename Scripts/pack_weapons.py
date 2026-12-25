@@ -77,12 +77,12 @@ def maps(gltf, blob, material):
     return result
 
 
-def branded(name, P, UV, size):
+def branded(name, P, UV, size, marks=None):
     """Dove cadono i marchi nella texture."""
     mask = np.zeros((size, size), bool)
     normal = np.cross(P[:, 1] - P[:, 0], P[:, 2] - P[:, 0])
     normal /= np.maximum(np.linalg.norm(normal, axis=1, keepdims=True), 1e-12)
-    for side, (z0, z1), (y0, y1), *disc in BRANDS.get(name, []):
+    for side, (z0, z1), (y0, y1), *disc in marks or BRANDS.get(name, []):
         q = P * 1000
         hit = (abs(normal[:, 0]) > 0.6) & (q[..., 2].min(1) < z1) & (q[..., 2].max(1) > z0) & (q[..., 1].min(1) < y1) & (q[..., 1].max(1) > y0)
         if side: hit &= normal[:, 0] * side > 0

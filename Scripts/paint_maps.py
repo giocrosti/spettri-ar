@@ -27,6 +27,9 @@ from scipy.sparse.csgraph import connected_components
 from scipy.spatial import cKDTree
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+from Scripts.pack_weapons import BRANDS, branded
+
 OUT = ROOT / "Resources" / "WeaponPaint"
 ORDER = ("Body", "Slide", "Bolt", "Magazine", "Trigger", "Irons")
 SIZE = 1024
@@ -191,6 +194,9 @@ def build(folder, name):
         kinds = set(tone[on])
         if "dark" in kinds: mask *= np.clip((.27 - gaussian_filter(light, 3)) / .05, 0, 1)
         if "purple" in kinds: mask *= np.clip((base[..., 2] - base[..., 1] - .10) / .08, 0, 1)
+        # I medaglioni dell'impugnatura sono lisci: verniciati d'oro rifletterebbero un tondo nero.
+        discs = [mark for mark in BRANDS.get(name, []) if len(mark) > 3]
+        if discs: mask[branded(name, P[on], UV[on], SIZE, discs)] = 0
         mask = gaussian_filter(mask, .6)
         Image.fromarray((np.dstack([np.clip(relief / 1.6, 0, 1), mask, np.zeros_like(mask)]) * 255 + .5).astype(np.uint8)).save(OUT / f"{name}_{skin}.jpg", quality=84, subsampling=0)
         wrap(OUT / f"{name}_{skin}.wrap", UV[on], place[on])
