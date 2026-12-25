@@ -130,15 +130,25 @@ public struct HouseRoutes: Sendable {
         return best
     }
 
+    /// Un passo alla volta, senza concatenare `??`: con tre opzionali il compilatore si fermava al primo vuoto.
+    private func start(near player: SIMD2<Float>) -> Int? {
+        // Un mobile e' una buona partenza solo se accanto non c'e' pavimento libero.
+        if let free = nearest(player, where: { costs[$0] == Self.open || costs[$0] == Self.tight }) { return free }
+        if let furniture = nearest(player, where: { costs[$0] > 0 }) { return furniture }
+        // Fuori dalla mappa si va almeno al bordo piu' vicino: fermarsi sarebbe peggio.
+        var best: Int?
+        var closest = Float.infinity
+        for index in costs.indices where costs[index] > 0 {
+            let distance = simd_distance(place(index), player)
+            if distance < closest { closest = distance; best = index }
+        }
+        return best
+    }
+
     /// Ricalcola le distanze quando il giocatore si e' spostato davvero.
     public mutating func aim(at player: SIMD2<Float>) {
         if let aimed, simd_distance(aimed, player) < Self.tolerance { return }
-        // Un mobile e' una buona partenza solo se accanto non c'e' pavimento libero.
-        guard let start = nearest(player, where: { costs[$0] == Self.open || costs[$0] == Self.tight })
-            ?? nearest(player, where: { costs[$0] > 0 })
-            // Fuori dalla mappa si va almeno al bordo piu' vicino: fermarsi sarebbe peggio.
-            ?? costs.indices.filter({ costs[$0] > 0 })
-                .min(by: { simd_distance(place($0), player) < simd_distance(place($1), player) }) else { return }
+        guard let start = start(near: player) else { return }
         aimed = player
         var distances = [Int32](repeating: Self.unreached, count: width * depth)
         // Costi piccoli e interi: secchielli a giro invece di una coda ordinata.

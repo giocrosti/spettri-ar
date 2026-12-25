@@ -469,6 +469,11 @@ public struct Ghost: Sendable {
         !wall(next) && (phasing || !blocked(next) || blocked(ground))
     }
 
+    /// Davanti c'e' solo una scheggia di muro: subito dopo si torna sul libero. Una parete vera e' piu' spessa.
+    private func grazes(_ direction: SIMD2<Float>, wall: (SIMD2<Float>) -> Bool) -> Bool {
+        !wall(ground + direction * (wall(ground) ? 0.3 : 0.2))
+    }
+
     private mutating func drift(_ dt: Float, wanted: SIMD2<Float>, wall: (SIMD2<Float>) -> Bool,
                                 blocked: (SIMD2<Float>) -> Bool) {
         velocity += (wanted - velocity) * min(1, dt * 3)
@@ -535,13 +540,14 @@ public struct Ghost: Sendable {
         while let next = route.first, route.count > 1, simd_distance(next, ground) < 0.18 { route.removeFirst() }
         // Una strada puo' esistere sulla carta e non lasciarlo passare: conta quanta ne fa.
         sinceMilestone += dt
-        if simd_distance(ground, milestone) > 0.25 {
+        let advanced = simd_distance(ground, milestone) > 0.25
+        if advanced {
             milestone = ground
             sinceMilestone = 0
         }
         let stuck = sinceMilestone > 1.2 && simd_distance(ground, target) > tuning.attackDistance
         if !complete && !phasing && !guided { withoutRoute += dt }
-        if phasing && (stuck || !complete) { unreachable += dt } else if complete { unreachable = 0 }
+        if phasing && (stuck || !complete) { unreachable += dt } else if complete && advanced { unreachable = 0 }
         if !phasing && (withoutRoute > 0.3 || stuck) {
             // E' un fantasma: piuttosto che restare fermo dietro un divano, lo attraversa.
             phasing = true
@@ -560,6 +566,9 @@ public struct Ghost: Sendable {
         let ways = [velocity, forward, SIMD2<Float>(velocity.x, 0), SIMD2<Float>(0, velocity.y)]
         if let way = ways.first(where: { simd_length($0) > 0.02 && may(ground + $0 * dt, wall: wall, blocked: blocked) }) {
             ground += way * dt
+        } else if sinceMilestone > 0.6, length > 0.01, grazes(delta / length, wall: wall) {
+            // Uno spigolo sulla strada, non una parete: mezzo passo e lo ha superato.
+            ground += delta / length * (tuning.speed * dt)
         } else if simd_length(velocity) > 0.02 {
             velocity = .zero
             nextPlan = min(nextPlan, age + 0.1)
@@ -725,7 +734,8 @@ public enum GhostPath {
     private static func clear(_ a: SIMD2<Float>, _ b: SIMD2<Float>, reach: Float, target: SIMD2<Float>,
                               _ blocked: (SIMD2<Float>) -> Bool, wall: (SIMD2<Float>) -> Bool) -> Bool {
         let length = simd_distance(a, b)
-        let steps = max(1, Int((length / 0.12).rounded(.up)))
+        // Piu' fitto della pianta: a passi lunghi si saltava uno spigolo, e il fantasma ci restava piantato.
+        let steps = max(1, Int((length / 0.06).rounded(.up)))
         for index in 1...steps {
             let point = a + (b - a) * (Float(index) / Float(steps))
             let left = simd_distance(point, target)
