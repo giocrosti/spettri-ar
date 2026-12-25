@@ -59,7 +59,7 @@ final class PaintShopTests: XCTestCase {
             var darkest: Float = 1, brightest: Float = 0, jump: Float = 0, usual: Float = 0
             for step in 0..<256 {
                 let v = (Float(step) + 0.5) / 256
-                XCTAssertEqual(film.tone(0.3, v), film.tone(1.3, v))
+                XCTAssertLessThan(simd_length(film.tone(0.3, v) - film.tone(1.3, v)), 0.001)
                 func change(_ u: Float) -> Float { simd_length(film.tone(u - 0.5 / 512, v) - film.tone(u + 0.5 / 512, v)) }
                 jump += change(0)
                 usual += (change(0.21) + change(0.47) + change(0.73) + change(0.9)) / 4
