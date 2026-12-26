@@ -110,20 +110,27 @@ final class GhostGateVisual {
     }
 
     /// Un cerchio di raggio uno: un quadrato, girando, uscirebbe coi vertici dalla cornice.
-    private static let disc: MeshResource? = {
+    private static let disc: MeshResource? = makeDisc()
+    private static func makeDisc() -> MeshResource? {
         let segments = 48
-        let rim = (0..<segments).map { index -> SIMD2<Float> in
-            let angle = Float(index) * 2 * .pi / Float(segments)
-            return [cos(angle), sin(angle)]
+        var positions: [SIMD3<Float>] = [.zero]
+        var places: [SIMD2<Float>] = [SIMD2(0.5, 0.5)]
+        var corners: [UInt32] = []
+        for index in 0..<segments {
+            let angle: Float = Float(index) * 2 * .pi / Float(segments)
+            let x: Float = cos(angle), y: Float = sin(angle)
+            positions.append(SIMD3(x, y, 0))
+            places.append(SIMD2(x * 0.5 + 0.5, y * 0.5 + 0.5))
+            let next = (index + 1) % segments
+            corners += [0, UInt32(index + 1), UInt32(next + 1)]
         }
-        let points = [SIMD2<Float>(0, 0)] + rim
         var descriptor = MeshDescriptor(name: "vortex")
-        descriptor.positions = MeshBuffers.Positions(points.map { SIMD3($0.x, $0.y, 0) })
-        descriptor.normals = MeshBuffers.Normals(points.map { _ in SIMD3(0, 0, 1) })
-        descriptor.textureCoordinates = MeshBuffers.TextureCoordinates(points.map { $0 * 0.5 + 0.5 })
-        descriptor.primitives = .triangles((0..<segments).flatMap { [0, UInt32($0 + 1), UInt32(($0 + 1) % segments + 1)] })
+        descriptor.positions = MeshBuffers.Positions(positions)
+        descriptor.normals = MeshBuffers.Normals([SIMD3<Float>](repeating: SIMD3(0, 0, 1), count: positions.count))
+        descriptor.textureCoordinates = MeshBuffers.TextureCoordinates(places)
+        descriptor.primitives = .triangles(corners)
         return try? MeshResource.generate(from: [descriptor])
-    }()
+    }
 
     func show(in view: ARView) { view.scene.addAnchor(root) }
     func remove() { root.removeFromParent() }
