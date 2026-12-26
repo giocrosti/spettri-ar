@@ -102,7 +102,7 @@ struct StyleScreen: View {
             }.padding(14)
         case .doors:
             VStack(spacing: 14) {
-                DoorArt(hue: door).frame(maxWidth: .infinity, maxHeight: .infinity).padding(.top, 8)
+                DoorArt(hue: door, alive: true).frame(maxWidth: .infinity, maxHeight: .infinity).padding(.top, 8)
                 Text(look.title).font(.headline)
             }.padding(14)
         }

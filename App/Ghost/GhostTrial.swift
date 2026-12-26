@@ -1069,6 +1069,7 @@ final class GhostTrial: ObservableObject {
         let started = ContinuousClock.now
         defer { if draft.stage == .playing { meter.add(whole: started.duration(to: .now)) } }
         now += seconds
+        for visual in gateVisuals { visual.turn(now) }
         let busy = load.take()
         let tracking: Bool
         if let room {
@@ -1283,8 +1284,8 @@ final class GhostTrial: ObservableObject {
             draft.message = tr("Ondata \(wave): \(count) fantasmi", "Wave \(wave): \(count) ghosts")
             haptics.play(.bonus)
         case .waveCleared(let wave, let bonus):
-            draft.message = crates.isEmpty ? tr("Ondata \(wave) superata: +\(bonus) €", "Wave \(wave) cleared: +\(bonus) €")
-                : tr("Ondata \(wave) superata: +\(bonus) €. Vai a una cassa.", "Wave \(wave) cleared: +\(bonus) €. Go to a crate.")
+            draft.message = crates.isEmpty ? tr("Ondata \(wave) superata: +\(bonus) ossa", "Wave \(wave) cleared: +\(bonus) bones")
+                : tr("Ondata \(wave) superata: +\(bonus) ossa. Vai a una cassa.", "Wave \(wave) cleared: +\(bonus) bones. Go to a crate.")
             audio.play(.bonus)
             bank(match)
         case .screamHit:

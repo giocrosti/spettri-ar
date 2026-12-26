@@ -36,7 +36,13 @@ struct SettingsScreen: View {
                 Button {
                     if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
                 } label: { LabeledContent(tr("Lingua", "Language"), value: tr("Italiano", "English")) }.tint(.primary)
+            }
+            Section(tr("Informazioni", "About")) {
+                NavigationLink(LegalPage.privacy.title) { LegalScreen(page: .privacy) }.accessibilityIdentifier("settings.privacy")
+                NavigationLink(LegalPage.terms.title) { LegalScreen(page: .terms) }.accessibilityIdentifier("settings.terms")
                 NavigationLink(tr("Crediti", "Credits")) { CreditsScreen() }.accessibilityIdentifier("settings.credits")
+                if let contact = LegalPage.contact { Link(tr("Segnala un problema", "Report a problem"), destination: contact).tint(.primary) }
+                LabeledContent(tr("Versione", "Version"), value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")
             }
         }.tint(Theme.red).navigationTitle(tr("Impostazioni", "Settings"))
     }

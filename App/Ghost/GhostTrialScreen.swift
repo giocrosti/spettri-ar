@@ -104,8 +104,8 @@ struct GhostTrialScreen: View {
             Spacer()
             VStack(alignment: .trailing, spacing: 4) {
                 HStack(spacing: 12) {
-                    Label("\(state.money) €", systemImage: "banknote.fill").foregroundStyle(.yellow)
-                        .accessibilityElement(children: .ignore).accessibilityLabel(tr("Soldi", "Money"))
+                    BoneTag(amount: state.money, size: 17).foregroundStyle(.yellow)
+                        .accessibilityElement(children: .ignore).accessibilityLabel(tr("Ossa", "Bones"))
                         .accessibilityIdentifier("ghost.money").accessibilityValue("\(state.money)")
                     Label("\(state.health)", systemImage: "heart.fill")
                         .foregroundStyle(state.health <= 50 ? Color.red : Color.white)
@@ -138,7 +138,7 @@ struct GhostTrialScreen: View {
             Color.black.opacity(0.72).ignoresSafeArea()
             VStack(spacing: 16) {
                 Text(tr("PAUSA", "PAUSED")).font(.system(size: 34, weight: .black, design: .serif))
-                Text(tr("Ondata \(state.wave) · \(state.kills) fantasmi · \(state.money) €", "Wave \(state.wave) · \(state.kills) ghosts · \(state.money) €"))
+                Text(tr("Ondata \(state.wave) · \(state.kills) fantasmi · \(state.money) ossa", "Wave \(state.wave) · \(state.kills) ghosts · \(state.money) bones"))
                     .font(.headline.monospacedDigit()).foregroundStyle(.white.opacity(0.8))
                 HStack(spacing: 14) {
                     action(tr("Riprendi", "Resume"), "play.fill", id: "pause.resume") { trial.closePanel() }

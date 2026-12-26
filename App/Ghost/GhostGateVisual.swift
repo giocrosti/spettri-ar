@@ -3,11 +3,14 @@ import UIKit
 import VectorARCore
 import simd
 
-/// Cornice accesa attorno all'ingresso, del colore scelto nel menu. Cio' che sta oltre la soglia lo taglia
-/// GhostVisual: una maschera davanti al vano si aggirava guardando di lato.
+/// Cornice accesa attorno all'ingresso, e dentro un vortice nero dello stesso colore. Cio' che sta oltre la
+/// soglia lo taglia GhostVisual: una maschera davanti al vano si aggirava guardando di lato.
 @MainActor
 final class GhostGateVisual {
     private let root = AnchorEntity(world: SIMD3<Float>.zero)
+
+    private let swirl = ModelEntity()
+    private let wisp = ModelEntity()
 
     enum Look { case open, chosen }
 
@@ -25,11 +28,9 @@ final class GhostGateVisual {
             let wall = ModelEntity(mesh: .generateBox(size: [max(gate.width, 1.3) + 0.5, 2.8, 0.03]), materials: [plaster])
             wall.position = [0, 1.4, -0.018]
             root.addChild(wall)
-            let panel = ModelEntity(mesh: .generateBox(size: [gate.width, height, 0.006]),
-                                    materials: [UnlitMaterial(color: UIColor(red: 0.05, green: 0.07, blue: 0.10, alpha: 1))])
-            panel.position = [0, base + height / 2, 0]
-            root.addChild(panel)
         }
+        // L'ingresso che si sta regolando resta vuoto: bisogna vedere lo stipite vero per farlo combaciare.
+        if look == .open || virtual { addVortex(size: [gate.width, height], middle: base + height / 2, hue: hue) }
 
         func tint(_ strength: Float, white: Float = 0) -> UIColor {
             UIColor(simd_min(hue.core * strength * (1 - white) + white, SIMD3(repeating: 1)))
@@ -64,6 +65,65 @@ final class GhostGateVisual {
             if gate.kind == .window { add([inner, half * 2], [0, base]) }
         }
     }
+
+    /// Fondo nero e due spirali. Il fondo sta appena davanti alla soglia: quello che il fantasma non ha ancora
+    /// fatto passare resta dietro, e sembra uscire dal buio.
+    private func addVortex(size: SIMD2<Float>, middle: Float, hue: DoorHue) {
+        let dark = ModelEntity(mesh: .generateBox(size: [size.x, size.y, 0.001]), materials: [UnlitMaterial(color: .black)])
+        dark.position = [0, middle, 0.005]
+        root.addChild(dark)
+        // La misura della porta sta sul genitore: il disco gira tondo e solo dopo si allunga, senza uscire dal vano.
+        let frame = Entity()
+        frame.position = [0, middle, 0]
+        frame.scale = [size.x / 2, size.y / 2, 1]
+        root.addChild(frame)
+        func disc(_ entity: ModelEntity, _ texture: TextureResource?, _ tone: SIMD3<Float>, depth: Float, clear: Bool) {
+            guard let texture, let mesh = Self.disc else { return }
+            var material = UnlitMaterial()
+            material.color = .init(tint: UIColor(simd_min(tone, SIMD3(repeating: 1))), texture: .init(texture))
+            if clear { material.blending = .transparent(opacity: .init(floatLiteral: 0.6)) }
+            entity.model = ModelComponent(mesh: mesh, materials: [material])
+            entity.position.z = depth
+            // Il simulatore lo disegnerebbe come un quadrato pieno.
+            entity.name = "ghostSurface"
+            frame.addChild(entity)
+        }
+        disc(swirl, Self.swirlTexture, hue.core * 1.05 + 0.02, depth: 0.007, clear: false)
+        disc(wisp, Self.wispTexture, hue.core * 0.6 + 0.4, depth: 0.009, clear: true)
+        turn(0)
+    }
+
+    /// Le due spirali vanno a velocita' diverse: con una sola si vedrebbe girare un'immagine.
+    func turn(_ time: Double) {
+        guard swirl.model != nil else { return }
+        let still = GamePreferences.shared.reduceEffects || UIAccessibility.isReduceMotionEnabled
+        func angle(_ speed: Double) -> Float { still ? 0 : -Float((time * speed).truncatingRemainder(dividingBy: 2 * .pi)) }
+        swirl.orientation = simd_quatf(angle: angle(0.9), axis: [0, 0, 1])
+        wisp.orientation = simd_quatf(angle: angle(1.6), axis: [0, 0, 1])
+    }
+
+    private static let swirlTexture = texture("vortex")
+    private static let wispTexture = texture("vortex_wisp")
+    private static func texture(_ name: String) -> TextureResource? {
+        guard let image = ArtShelf.image(name)?.cgImage else { return nil }
+        return try? TextureResource(image: image, options: .init(semantic: .color))
+    }
+
+    /// Un cerchio di raggio uno: un quadrato, girando, uscirebbe coi vertici dalla cornice.
+    private static let disc: MeshResource? = {
+        let segments = 48
+        let rim = (0..<segments).map { index -> SIMD2<Float> in
+            let angle = Float(index) * 2 * .pi / Float(segments)
+            return [cos(angle), sin(angle)]
+        }
+        let points = [SIMD2<Float>(0, 0)] + rim
+        var descriptor = MeshDescriptor(name: "vortex")
+        descriptor.positions = MeshBuffers.Positions(points.map { SIMD3($0.x, $0.y, 0) })
+        descriptor.normals = MeshBuffers.Normals(points.map { _ in SIMD3(0, 0, 1) })
+        descriptor.textureCoordinates = MeshBuffers.TextureCoordinates(points.map { $0 * 0.5 + 0.5 })
+        descriptor.primitives = .triangles((0..<segments).flatMap { [0, UInt32($0 + 1), UInt32(($0 + 1) % segments + 1)] })
+        return try? MeshResource.generate(from: [descriptor])
+    }()
 
     func show(in view: ARView) { view.scene.addAnchor(root) }
     func remove() { root.removeFromParent() }

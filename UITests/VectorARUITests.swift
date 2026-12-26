@@ -2,12 +2,14 @@ import XCTest
 
 final class VectorARUITests: XCTestCase {
     @MainActor
-    private func launch(_ arguments: [String] = [], language: String = "it") -> XCUIApplication {
+    private func launch(_ arguments: [String] = [], language: String = "it", guide: Bool = false) -> XCUIApplication {
         let app = XCUIApplication()
+        // Le istruzioni coprono il menu al primo avvio: qui si decide se e' il primo.
+        app.launchArguments += ["-VectorAR.guideSeen", guide ? "NO" : "YES"]
         app.launchArguments += arguments + ["-AppleLanguages", "(\(language))", "-AppleLocale", language == "it" ? "it_IT" : "en_US"]
         app.launch()
         // I menu sono orizzontali da subito, anche col telefono in piedi.
-        XCTAssertTrue(app.buttons["home.start"].waitForExistence(timeout: 20))
+        XCTAssertTrue(app.buttons[guide ? "guide.done" : "home.start"].waitForExistence(timeout: 20))
         XCTAssertGreaterThan(app.frame.width, app.frame.height)
         return app
     }
@@ -147,6 +149,7 @@ final class VectorARUITests: XCTestCase {
         app.buttons["armory.ar556"].tap()
         app.buttons["armory.equip"].tap()
         // La schermata deve stare tutta fra i bordi, anche con le armi da confrontare.
+        app.swipeInArmory(to: "armory.ak762")
         app.buttons["armory.ak762"].tap()
         XCTAssertTrue(app.frame.contains(app.buttons["armory.close"].frame))
         XCTAssertTrue(app.frame.contains(app.buttons["part.stock"].frame))
@@ -365,6 +368,26 @@ final class VectorARUITests: XCTestCase {
         XCTAssertTrue(app.buttons["map.0"].label.contains("estate"))
     }
 
+    /// Le istruzioni si aprono da sole la prima volta, stanno tutte sullo schermo e tornano col pulsante.
+    @MainActor
+    func testGuide() {
+        let app = launch(guide: true)
+        for step in 1...4 {
+            let card = app.descendants(matching: .any)["guide.\(step)"].firstMatch
+            XCTAssertTrue(card.exists, "\(step)")
+            XCTAssertTrue(app.frame.contains(card.frame), "\(step)")
+        }
+        XCTAssertTrue(app.frame.contains(app.buttons["guide.done"].frame))
+        capture("Istruzioni")
+        app.press("guide.done")
+        XCTAssertTrue(app.buttons["guide.done"].waitForNonExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["home.start"].waitForExistence(timeout: 10))
+        app.press("home.info")
+        XCTAssertTrue(app.buttons["guide.done"].waitForExistence(timeout: 10))
+        app.press("guide.done")
+        XCTAssertTrue(app.buttons["guide.done"].waitForNonExistence(timeout: 10))
+    }
+
     /// Dalle anime all'arma sbloccata, dai colori alla partita: e tutto resta dopo aver chiuso l'app.
     @MainActor
     func testStoreAndStyle() {
@@ -376,14 +399,21 @@ final class VectorARUITests: XCTestCase {
             XCTAssertEqual(XCTWaiter.wait(for: [right], timeout: 10), .completed, "\(amount), \(String(describing: souls.value))")
         }
         have("3000")
-        for id in ["home.start", "home.weapons", "home.style", "home.maps", "home.goals", "home.settings", "souls"] {
+        for id in ["home.start", "home.weapons", "home.style", "home.maps", "home.goals", "home.info", "home.settings", "souls"] {
             XCTAssertTrue(app.frame.contains(app.buttons[id].frame), id)
         }
 
         app.buttons["home.weapons"].tap()
         let first = app.buttons["weapon.smg9"]
         XCTAssertTrue(first.waitForExistence(timeout: 10))
+        // Prima le proprie: di gratuite ce ne sono due, e stanno in cima.
+        XCTAssertEqual(app.buttons["weapon.p9"].value as? String, "sbloccata")
+        XCTAssertEqual(app.buttons["weapon.m45"].value as? String, "sbloccata")
+        XCTAssertEqual(app.buttons["weapon.ar556"].value as? String, "da sbloccare")
+        XCTAssertLessThan(app.buttons["weapon.m45"].frame.minY, first.frame.minY)
         capture("Armeria")
+        app.swipeInArmory(to: "weapon.smg9")
+        app.press("weapon.smg9")
         app.press("weapon.unlock")
         XCTAssertTrue(app.buttons["unlock.no"].waitForExistence(timeout: 5))
         capture("Sblocco, conferma")
@@ -483,6 +513,10 @@ final class VectorARUITests: XCTestCase {
         app.buttons["home.goals"].tap()
         XCTAssertTrue(app.buttons["goal.0"].waitForExistence(timeout: 10))
         capture("EN Obiettivi")
+        app.press("back")
+        app.press("home.info")
+        XCTAssertTrue(app.buttons["guide.done"].waitForExistence(timeout: 10))
+        capture("EN Istruzioni")
     }
 
     @MainActor
@@ -497,6 +531,16 @@ final class VectorARUITests: XCTestCase {
         app.buttons["settings.development"].tap()
         XCTAssertTrue(app.buttons["dev.give.500"].waitForExistence(timeout: 5))
         capture("Sviluppo")
+        app.navigationBars.buttons.firstMatch.tap()
+        for (id, title) in [("settings.privacy", "Privacy"), ("settings.terms", "Condizioni d’uso")] {
+            let row = app.buttons[id]
+            for _ in 0..<6 where !row.exists || !row.isHittable { app.swipeUp(velocity: .slow) }
+            if id == "settings.privacy" { capture("Informazioni") }
+            row.tap()
+            XCTAssertTrue(app.navigationBars[title].waitForExistence(timeout: 5))
+            capture(title)
+            app.navigationBars.buttons.firstMatch.tap()
+        }
         XCTAssertGreaterThan(app.frame.width, app.frame.height)
     }
 }

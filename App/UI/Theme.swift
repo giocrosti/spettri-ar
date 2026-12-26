@@ -103,16 +103,45 @@ struct GloveArt: View {
     }
 }
 
-/// Una porta col contorno acceso.
+/// Una porta col contorno acceso e il vortice dentro.
 struct DoorArt: View {
+    @Environment(\.accessibilityReduceMotion) private var still
     let hue: DoorHue
+    /// Una sola per schermata: sei che girano insieme distraggono e scaldano.
+    var alive = false
 
     var body: some View {
         let shape = UnevenRoundedRectangle(topLeadingRadius: 4, topTrailingRadius: 4)
-        shape.fill(.black.opacity(0.65)).aspectRatio(0.48, contentMode: .fit)
+        let paused = still || !alive
+        shape.fill(.black).aspectRatio(0.48, contentMode: .fit)
+            .overlay {
+                TimelineView(.animation(minimumInterval: 1 / 30, paused: paused)) { timeline in
+                    vortex(paused ? 0 : timeline.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 20 * .pi))
+                }.clipShape(shape)
+            }
             .overlay { shape.stroke(Color(hue.core), lineWidth: 4) }
             .shadow(color: Color(hue.core), radius: 9).shadow(color: Color(hue.core).opacity(0.7), radius: 20)
             .accessibilityHidden(true)
+    }
+
+    private func vortex(_ time: Double) -> some View {
+        GeometryReader { box in
+            let side = box.size.height
+            ZStack {
+                layer("vortex", hue.core * 1.05 + 0.02, time * 0.9, side)
+                layer("vortex_wisp", hue.core * 0.6 + 0.4, time * 1.6, side).opacity(0.6)
+            }
+            // Prima gira tondo, poi si stringe nella porta.
+            .scaleEffect(x: box.size.width / max(1, side))
+            .position(x: box.size.width / 2, y: side / 2)
+        }
+    }
+
+    @ViewBuilder private func layer(_ name: String, _ tone: SIMD3<Float>, _ angle: Double, _ side: CGFloat) -> some View {
+        if let image = ArtShelf.image(name) {
+            Image(uiImage: image).resizable().frame(width: side, height: side)
+                .colorMultiply(Color(simd_min(tone, SIMD3(repeating: 1)))).rotationEffect(.radians(angle))
+        }
     }
 }
 
@@ -189,6 +218,33 @@ struct SoulTag: View {
             SoulIcon(size: size)
             Text(amount.grouped).font(.system(size: size, weight: .bold).monospacedDigit())
         }.foregroundStyle(enough ? Color.white : Color.white.opacity(0.6))
+    }
+}
+
+/// Le ossa: la moneta che i fantasmi lasciano in partita.
+struct BoneTag: View {
+    let amount: Int
+    var size: CGFloat = 16
+
+    var body: some View {
+        HStack(spacing: size * 0.35) {
+            BoneShape().frame(width: size * 1.25, height: size * 0.62).rotationEffect(.degrees(-38)).frame(width: size * 1.15, height: size)
+            Text(amount.grouped).font(.system(size: size, weight: .bold).monospacedDigit()).lineLimit(1).minimumScaleFactor(0.7)
+        }
+        .accessibilityElement(children: .ignore).accessibilityLabel(tr("\(amount) ossa", "\(amount) bones"))
+    }
+}
+
+private struct BoneShape: Shape {
+    func path(in rect: CGRect) -> Path {
+        let knob = rect.height * 0.29, shaft = rect.height * 0.36
+        var path = Path(roundedRect: CGRect(x: rect.minX + knob, y: rect.midY - shaft / 2, width: rect.width - 2 * knob, height: shaft), cornerRadius: shaft * 0.2)
+        for x in [rect.minX + knob, rect.maxX - knob] {
+            for y in [rect.minY + knob, rect.maxY - knob] {
+                path.addEllipse(in: CGRect(x: x - knob, y: y - knob, width: 2 * knob, height: 2 * knob))
+            }
+        }
+        return path
     }
 }
 

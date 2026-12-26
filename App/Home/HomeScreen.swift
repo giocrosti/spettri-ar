@@ -5,6 +5,7 @@ import VectorARCore
 struct HomeScreen: View {
     @ObservedObject private var store = ProfileStore.shared
     @State private var maps = 0
+    @State private var guide = !GamePreferences.shared.guideSeen
     #if DEBUG && targetEnvironment(simulator)
     private static var sampled = false
     #endif
@@ -35,6 +36,12 @@ struct HomeScreen: View {
                 store.change { _ in }
             }
         }
+        .fullScreenCover(isPresented: $guide) {
+            GuideScreen {
+                GamePreferences.shared.guideSeen = true
+                guide = false
+            }
+        }
         .tint(Theme.bone).preferredColorScheme(.dark)
     }
 
@@ -51,11 +58,16 @@ struct HomeScreen: View {
     private var corner: some View {
         HStack(spacing: 10) {
             SoulChip()
-            NavigationLink { SettingsScreen() } label: {
-                Image(systemName: "gearshape.fill").font(.title3).foregroundStyle(.white).frame(width: 44, height: 44)
-                    .background(Theme.panel, in: Circle())
-            }.buttonStyle(SteadyButtonStyle()).accessibilityLabel(tr("Impostazioni", "Settings")).accessibilityIdentifier("home.settings")
-        }
+            Button { guide = true } label: { round("info") }
+                .accessibilityLabel(tr("Come si gioca", "How to play")).accessibilityIdentifier("home.info")
+            NavigationLink { SettingsScreen() } label: { round("gearshape.fill") }
+                .accessibilityLabel(tr("Impostazioni", "Settings")).accessibilityIdentifier("home.settings")
+        }.buttonStyle(SteadyButtonStyle())
+    }
+
+    private func round(_ icon: String) -> some View {
+        Image(systemName: icon).font(.title3.weight(.bold)).foregroundStyle(.white).frame(width: 44, height: 44)
+            .background(Theme.panel, in: Circle())
     }
 
     private var commands: some View {

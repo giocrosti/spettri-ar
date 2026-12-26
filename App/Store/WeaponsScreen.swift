@@ -1,7 +1,7 @@
 import SwiftUI
 import VectorARCore
 
-/// L'armeria: qui si sblocca con le anime, in partita si compra con gli euro.
+/// L'armeria: qui si sblocca con le anime, in partita si compra con le ossa.
 struct WeaponsScreen: View {
     @ObservedObject private var store = ProfileStore.shared
     @State private var chosen: WeaponKind?
@@ -9,8 +9,8 @@ struct WeaponsScreen: View {
     @State private var shopping = false
 
     private var profile: PlayerProfile { store.profile }
-    /// Prima quella piu' vicina da sbloccare, poi le altre, poi quelle che ci sono gia'.
-    private var kinds: [WeaponKind] { SoulPrice.locked.filter { !profile.weapons.contains($0) } + ready }
+    /// Prima quelle che si hanno, poi quelle da sbloccare, dalla piu' vicina.
+    private var kinds: [WeaponKind] { ready + SoulPrice.locked.filter { !profile.weapons.contains($0) } }
     private var ready: [WeaponKind] { WeaponKind.allCases.filter(profile.weapons.contains).sorted { GhostShop.price($0) < GhostShop.price($1) } }
     private var kind: WeaponKind { chosen ?? kinds[0] }
 
@@ -41,9 +41,13 @@ struct WeaponsScreen: View {
     }
 
     private var list: some View {
-        ScrollView {
-            VStack(spacing: 8) { ForEach(kinds, id: \.self) { item in cell(item) } }.padding(1)
-        }.scrollIndicators(.hidden)
+        ScrollViewReader { scroll in
+            ScrollView {
+                VStack(spacing: 8) { ForEach(kinds, id: \.self) { item in cell(item) } }.padding(1)
+            }.scrollIndicators(.hidden)
+                // Appena sbloccata sale fra le altre: l'elenco la segue, o sembrerebbe sparita.
+                .onChange(of: ready) { withAnimation { scroll.scrollTo(kind, anchor: .center) } }
+        }
     }
 
     private func cell(_ item: WeaponKind) -> some View {
@@ -77,7 +81,8 @@ struct WeaponsScreen: View {
                 VStack(spacing: 9) { ForEach(WeaponTrait.sheet(kind)) { trait in line(trait) } }.frame(width: 180)
             }
             .padding(16).background(Theme.panel, in: RoundedRectangle(cornerRadius: 18))
-            Text(open ? tr("La trovi nelle casse a \(GhostShop.price(kind).grouped) €, i soldi della partita.", "Find it in crates for €\(GhostShop.price(kind).grouped) of match money.")
+            Text(kind == .p9 ? tr("È sempre con te, dall’inizio della partita.", "Always with you, from the start of the match.")
+                 : open ? tr("La trovi nelle casse a \(GhostShop.price(kind).grouped) ossa: le lasciano i fantasmi.", "Find it in crates for \(GhostShop.price(kind).grouped) bones, dropped by ghosts.")
                  : tr("Sbloccala una volta: poi la trovi in tutte le casse.", "Unlock it once and it shows up in every crate."))
                 .font(.subheadline).foregroundStyle(.white.opacity(0.75)).lineLimit(1).minimumScaleFactor(0.7)
             Group {

@@ -19,6 +19,8 @@ final class GamePreferences: ObservableObject {
     @Published var ambientVolume: Double { didSet { save(ambientVolume, "ambientVolume") } }
     @Published var graphicsProfile: GraphicsProfile { didSet { save(graphicsProfile.rawValue, "graphicsProfile") } }
     @Published var automaticReload: Bool { didSet { save(automaticReload, "automaticReload") } }
+    /// Le istruzioni si aprono da sole una volta; poi stanno dietro al pulsante del menu.
+    @Published var guideSeen: Bool { didSet { save(guideSeen, "guideSeen") } }
     @Published private(set) var primary: WeaponKind
     @Published private(set) var secondary: WeaponKind
     @Published var selectedWeapon: WeaponKind {
@@ -47,6 +49,7 @@ final class GamePreferences: ObservableObject {
         ambientVolume = min(1, max(0, defaults.object(forKey: "VectorAR.ambientVolume") as? Double ?? 0.25))
         graphicsProfile = GraphicsProfile(rawValue: defaults.string(forKey: "VectorAR.graphicsProfile") ?? "") ?? .balanced
         automaticReload = defaults.object(forKey: "VectorAR.automaticReload") as? Bool ?? true
+        guideSeen = defaults.bool(forKey: "VectorAR.guideSeen")
         let saved = WeaponKind.saved(defaults.string(forKey: "VectorAR.selectedWeapon") ?? "") ?? .lx1
         selectedWeapon = saved
         let first = WeaponKind.saved(defaults.string(forKey: "VectorAR.primary") ?? "")

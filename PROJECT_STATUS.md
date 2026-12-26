@@ -1,4 +1,4 @@
-# SPETTRI AR 0.12.2
+# SPETTRI AR 0.13.0
 
 Copia separata di VECTOR AR (da `f7de77c`), repository `giocrosti/spettri-ar`. Bundle `it.spettriar.game`: si installa accanto all'originale. Target e scheme si chiamano ancora `VectorAR`.
 
@@ -17,15 +17,17 @@ Scansione di una stanza o della casa intera, piu' mappe salvate con nome, pianta
 ## Negozio e menu
 
 - `Core/.../PlayerProfile.swift`: anime, sblocchi, record, obiettivi del giorno, ricevute gia' accreditate. `Catalog.swift`: prezzi, vernici, guanti, colori delle porte, pacchetti. Le anime si versano a ogni ondata, alla fine e uscendo. Il profilo sta in `Application Support/profilo.json`.
-- Prezzi in anime (56 fantasmi e ondata 6 a Difficile ne danno circa 100): SMG-9 500, SG-12 900, AK-762 1.500, MG-5 2.500, SR-8 3.500, LX-1 5.000, GL-40 7.000, LX-C 10.000, TZ-9 15.000, VX-6 25.000. Gratis P9, M45, PDW-57, AR-556. Una partita resta in euro.
+- Prezzi in anime (56 fantasmi e ondata 6 a Difficile ne danno circa 100): SMG-9 500, PDW-57 700, SG-12 900, AR-556 1.200, AK-762 1.500, MG-5 2.500, SR-8 3.500, LX-1 5.000, GL-40 7.000, LX-C 10.000, TZ-9 15.000, VX-6 25.000. Gratis solo P9 e M45: PDW-57 e AR-556 lo erano fino alla 0.12.2, e chi viene da li' le ritrova da sbloccare (`edition` nel profilo). In partita si spendono ossa.
 - `App/Home`, `App/Store`: menu, scelta partita, armeria, stile, anime, obiettivi. Le immagini del negozio (`Resources/StoreArt`) escono da `Scripts/draw_store.py` e dai file Blender in `Art/negozio`.
 - Vernici (0.12.0): solo su alcuni pezzi per arma (`PARTS` in `Scripts/paint_maps.py`), mai su canna, slitte e meccanica; sugli spigoli sono scheggiate. `paint_patterns.py` disegna gli otto motivi, `paint_maps.py` dice dove vanno, `PaintShop.swift` compone la texture sul telefono e `WeaponSkin.swift` la mette sul modello. Le immagini del negozio usano le stesse texture: `paint_maps.py --prova`, `draw_weapons.py ... vernici`, `draw_store.py armi`; `PaintShopTests` controlla che telefono e negozio dicano la stessa cosa.
+- `GuideScreen.swift`: istruzioni in quattro passi, da sole al primo avvio e poi col pulsante info. `GhostGateVisual`: vortice negli ingressi (`Scripts/draw_vortex.py`), assente su quello che si sta regolando.
+- Privacy e condizioni: `App/UI/LegalScreens.swift`, `PRIVACY.md` e `App/PrivacyInfo.xcprivacy` dicono le stesse cose e vanno cambiati insieme.
 - Lingue: `tr("italiano", "inglese")` accanto nel codice, scelta da iOS; inglese per chi non ha ne' l'uno ne' l'altro.
 - `SVILUPPO` in `project.yml`: acquisti finti, sezione Sviluppo, misure a fine partita. Senza, `SoulStore` usa StoreKit 2: mai provato, servono account Apple e prodotti `it.spettriar.game.anime500/1800/4000/10000`.
 
 ## Prima dell'App Store
 
-Account sviluppatore, nome definitivo, prodotti in App Store Connect e prova in sandbox, `SVILUPPO` tolto da Release, informativa sulla privacy, schermate per la scheda, icona definitiva.
+Account sviluppatore, nome definitivo, prodotti in App Store Connect e prova in sandbox, `SVILUPPO` tolto da Release, nome e indirizzo di chi pubblica nell'informativa (oggi il contatto e' la pagina delle segnalazioni su GitHub), testi legali riletti da una persona competente, schermate per la scheda, icona definitiva.
 
 ## Verifiche
 

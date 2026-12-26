@@ -1,19 +1,21 @@
 import Foundation
 import simd
 
-/// Le anime: si guadagnano coi fantasmi e restano fra una partita e l'altra. Gli euro sono un'altra
+/// Le anime: si guadagnano coi fantasmi e restano fra una partita e l'altra. Le ossa sono un'altra
 /// cosa: valgono dentro la partita e finiscono con lei.
 public enum SoulPrice {
     /// Armi con cui si comincia.
-    public static let free: Set<WeaponKind> = [.p9, .m45, .pdw57, .ar556]
+    public static let free: Set<WeaponKind> = [.p9, .m45]
 
     /// Una partita da una sessantina di fantasmi rende circa cento anime. Le ultime tre sono traguardi da
     /// mesi, e lo sono apposta.
     public static func unlock(_ kind: WeaponKind) -> Int {
         switch kind {
-        case .p9, .m45, .pdw57, .ar556: 0
+        case .p9, .m45: 0
         case .smg9: 500
+        case .pdw57: 700
         case .sg12: 900
+        case .ar556: 1_200
         case .ak762: 1_500
         case .mg5: 2_500
         case .sr8: 3_500
@@ -24,6 +26,9 @@ public enum SoulPrice {
         case .vx6: 25_000
         }
     }
+
+    /// Regalate fino alla 0.12.2: chi le ha solo per questo le ritrova da sbloccare.
+    static let onceFree: Set<WeaponKind> = [.pdw57, .ar556]
 
     /// Quelle da sbloccare, dalla piu' vicina.
     public static let locked = WeaponKind.allCases.filter { !free.contains($0) }.sorted { unlock($0) < unlock($1) }

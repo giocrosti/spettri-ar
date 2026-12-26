@@ -22,10 +22,12 @@ struct ArmoryView: View {
 
     private var state: GhostTrialState { trial.state }
     private var unlocked: Set<WeaponKind> { ProfileStore.shared.profile.weapons }
-    /// Prima quelle che si possono comprare; quelle da sbloccare in fondo, a ricordare cosa manca.
+    /// Prima quelle che si hanno, poi quelle che si possono comprare; quelle da sbloccare in fondo, a ricordare cosa manca.
     private var kinds: [WeaponKind] {
         guard shop else { return state.owned }
-        return [.p9] + GhostShop.stock.filter(unlocked.contains) + SoulPrice.locked.filter { !unlocked.contains($0) }
+        let mine = state.owned
+        return mine + GhostShop.stock.filter { unlocked.contains($0) && !mine.contains($0) }
+            + SoulPrice.locked.filter { !unlocked.contains($0) && !mine.contains($0) }
     }
     private func paint(_ kind: WeaponKind) -> WeaponPaint { ProfileStore.shared.profile.paint(kind) }
     private var kind: WeaponKind { chosen ?? state.weapon }
@@ -75,9 +77,9 @@ struct ArmoryView: View {
                     Text(tr("Lo zaino è pieno: quale lasci?", "Your backpack is full: which one do you drop?")).font(.subheadline.weight(.semibold)).foregroundStyle(.orange)
                     HStack(spacing: 10) { ForEach(droppable, id: \.self) { kind in leave(kind, enough: state.money + refund(kind) >= cost) } }
                 }
-                Text(choosing && dropping == nil ? tr("Costa \(cost) € meno il rimborso", "Costs \(cost) € minus the refund")
-                     : back > 0 ? tr("Costa \(cost) € · rimborso \(back) € · te ne restano \(left) €", "Costs \(cost) € · refund \(back) € · \(left) € left")
-                     : tr("Costa \(cost) € · te ne restano \(left) €", "Costs \(cost) € · \(left) € left"))
+                Text(choosing && dropping == nil ? tr("Costa \(cost) ossa meno il rimborso", "Costs \(cost) bones minus the refund")
+                     : back > 0 ? tr("Costa \(cost) ossa · rimborso \(back) · te ne restano \(left)", "Costs \(cost) bones · refund \(back) · \(left) left")
+                     : tr("Costa \(cost) ossa · te ne restano \(left)", "Costs \(cost) bones · \(left) left"))
                     .font(.subheadline.monospacedDigit()).foregroundStyle(.yellow)
                 HStack(spacing: 12) {
                     answer("No", id: "purchase.no", highlighted: false) { pending = nil }
@@ -96,7 +98,7 @@ struct ArmoryView: View {
             VStack(spacing: 2) {
                 WeaponArt(kind: item, upgrades: state.upgrades[item] ?? [], paint: paint(item)).frame(height: 62)
                 Text(item.label).font(.caption.weight(.bold)).lineLimit(1).minimumScaleFactor(0.7)
-                Text(enough ? tr("Rimborso \(refund(item)) €", "Refund \(refund(item)) €") : tr("Rimborso \(refund(item)) €: non basta", "Refund \(refund(item)) €: not enough"))
+                Text(enough ? tr("Rimborso \(refund(item)) ossa", "Refund \(refund(item)) bones") : tr("Rimborso \(refund(item)): non basta", "Refund \(refund(item)): not enough"))
                     .font(.caption2.monospacedDigit()).foregroundStyle(enough ? Color.yellow : Color.white.opacity(0.6))
                     .lineLimit(1).minimumScaleFactor(0.7)
             }
@@ -149,8 +151,7 @@ struct ArmoryView: View {
             Label(shop ? tr("Cassa d’armi", "Weapon crate") : tr("Zaino", "Backpack"), systemImage: shop ? "shippingbox.fill" : "backpack.fill")
                 .font(.title3.weight(.bold))
             Spacer()
-            Label("\(state.money) €", systemImage: "banknote.fill")
-                .font(.headline.monospacedDigit()).foregroundStyle(.yellow)
+            BoneTag(amount: state.money, size: 18).foregroundStyle(.yellow)
             Button { trial.closePanel() } label: {
                 Text(tr("Torna al gioco", "Back to the game")).font(.subheadline.weight(.bold)).foregroundStyle(.black)
                     .padding(.horizontal, 16).padding(.vertical, 7).background(ice, in: Capsule())
@@ -161,7 +162,7 @@ struct ArmoryView: View {
     // MARK: - Elenco
 
     private var list: some View {
-        ScrollView {
+        ScrollViewReader { scroll in ScrollView {
             VStack(spacing: 6) {
                 ForEach(kinds, id: \.self) { item in
                     Button {
@@ -181,6 +182,9 @@ struct ArmoryView: View {
                 }
             }.padding(1)
         }.scrollIndicators(.hidden)
+            // Appena comprata sale fra le tue: l'elenco la segue, o sembrerebbe sparita.
+            .onChange(of: state.owned) { withAnimation { scroll.scrollTo(kind, anchor: .center) } }
+        }
     }
 
     private func cell(_ item: WeaponKind) -> some View {
@@ -197,7 +201,7 @@ struct ArmoryView: View {
                 } else if !open {
                     Label(tr("Bloccata", "Locked"), systemImage: "lock.fill").font(.caption.weight(.semibold)).foregroundStyle(.white.opacity(0.6))
                 } else {
-                    Text("\(GhostShop.price(item)) €").font(.caption.weight(.semibold).monospacedDigit())
+                    BoneTag(amount: GhostShop.price(item), size: 12)
                         .foregroundStyle(state.money >= GhostShop.price(item) ? Color.yellow : Color.white.opacity(0.5))
                 }
             }
@@ -276,7 +280,7 @@ struct ArmoryView: View {
                     Text(tr("Zaino pieno: sceglierai quale lasciare", "Backpack full: you’ll choose which one to drop")).font(.caption2).foregroundStyle(.orange)
                         .lineLimit(1).minimumScaleFactor(0.7)
                 }
-                button(tr("Compra · \(price) €", "Buy · \(price) €"), id: "shop.buy", enabled: budget >= price) {
+                button(tr("Compra", "Buy"), bones: price, id: "shop.buy", enabled: budget >= price) {
                     dropping = nil
                     pending = .weapon(kind)
                 }
@@ -286,7 +290,7 @@ struct ArmoryView: View {
                 if shop && kind != .p9 {
                     let full = state.stocked.contains(kind)
                     let price = GhostShop.refillPrice(kind)
-                    button(full ? tr("Colpi al completo", "Ammo full") : tr("Munizioni · \(price) €", "Ammo · \(price) €"), id: "shop.refill",
+                    button(full ? tr("Colpi al completo", "Ammo full") : tr("Munizioni", "Ammo"), bones: full ? nil : price, id: "shop.refill",
                            enabled: !full && state.money >= price) { pending = .refill(kind) }
                 }
                 if kind != state.weapon {
@@ -298,9 +302,12 @@ struct ArmoryView: View {
         }
     }
 
-    private func button(_ title: String, id: String, enabled: Bool, perform: @escaping () -> Void) -> some View {
+    private func button(_ title: String, bones: Int? = nil, id: String, enabled: Bool, perform: @escaping () -> Void) -> some View {
         Button(action: perform) {
-            Text(title).font(.subheadline.weight(.bold).monospacedDigit()).lineLimit(1).minimumScaleFactor(0.7)
+            HStack(spacing: 8) {
+                Text(title).font(.subheadline.weight(.bold)).lineLimit(1).minimumScaleFactor(0.7)
+                if let bones { BoneTag(amount: bones, size: 15) }
+            }
                 .padding(.horizontal, 8).frame(maxWidth: .infinity, minHeight: 38)
                 .foregroundStyle(enabled ? Color.black : Color.white.opacity(0.55))
                 .background(enabled ? Color.yellow : Color.white.opacity(0.12), in: RoundedRectangle(cornerRadius: 9))
@@ -331,7 +338,8 @@ struct ArmoryView: View {
                         Image(uiImage: image).resizable().scaledToFit().frame(width: 34, height: 40)
                     }
                 }
-                Text(has ? tr("Montato", "Fitted") : !shop ? tr("Non montato", "Not fitted") : owned ? "\(price) €" : tr("\(price) € + arma", "\(price) € + weapon"))
+                Text(has ? tr("Montato", "Fitted") : !shop ? tr("Non montato", "Not fitted")
+                     : owned ? tr("\(price) ossa", "\(price) bones") : tr("\(price) ossa + arma", "\(price) bones + weapon"))
                     .font(.caption.weight(.bold).monospacedDigit())
                     .lineLimit(1).minimumScaleFactor(0.6)
                     .foregroundStyle(has ? ice : enabled ? Color.yellow : Color.white.opacity(0.5))

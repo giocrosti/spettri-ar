@@ -51,7 +51,7 @@ final class ProfileTests: XCTestCase {
 
     func testUnlockingCostsSoulsOnce() {
         var profile = PlayerProfile()
-        XCTAssertTrue(profile.weapons.contains(.ar556))
+        XCTAssertEqual(profile.weapons, [.p9, .m45])
         XCTAssertFalse(profile.unlock(.smg9))
         profile.give(1_000)
         XCTAssertTrue(profile.unlock(.smg9))
@@ -128,6 +128,26 @@ final class ProfileTests: XCTestCase {
         XCTAssertEqual(damaged.glove, .standard)
         XCTAssertEqual(damaged.weapons, SoulPrice.free.union([.sg12]))
         XCTAssertEqual(damaged.paint(.sg12), .gold)
+    }
+
+    /// PDW-57 e AR-556 erano gratuite: chi viene da li' le deve sbloccare, ma una volta sola e senza perdere altro.
+    func testTheTwoOnceFreeWeaponsAreLockedOnlyOnce() throws {
+        var old = PlayerProfile()
+        old.give(5_000)
+        old.unlock(.sg12)
+        func stripped(_ profile: PlayerProfile, adding: [String]) throws -> Data {
+            var json = try XCTUnwrap(try JSONSerialization.jsonObject(with: JSONEncoder().encode(profile)) as? [String: Any])
+            json["edition"] = nil
+            json["weapons"] = (json["weapons"] as? [String] ?? []) + adding
+            return try JSONSerialization.data(withJSONObject: json)
+        }
+        var read = try JSONDecoder().decode(PlayerProfile.self, from: stripped(old, adding: ["pdw57", "ar556"]))
+        XCTAssertEqual(read.weapons, [.p9, .m45, .sg12])
+        XCTAssertEqual(read.souls, old.souls)
+        XCTAssertTrue(read.unlock(.ar556))
+        XCTAssertEqual(try JSONDecoder().decode(PlayerProfile.self, from: JSONEncoder().encode(read)).weapons, [.p9, .m45, .sg12, .ar556])
+        old.unlockEverything()
+        XCTAssertEqual(try JSONDecoder().decode(PlayerProfile.self, from: stripped(old, adding: [])).weapons.count, WeaponKind.allCases.count)
     }
 
     func testGlovesHaveEveryPart() {

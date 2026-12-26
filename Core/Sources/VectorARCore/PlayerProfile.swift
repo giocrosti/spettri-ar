@@ -110,11 +110,13 @@ public struct PlayerProfile: Sendable, Equatable, Codable {
     public private(set) var claimed: Set<Int> = []
     /// Acquisti gia' accreditati: l'App Store puo' consegnare la stessa ricevuta piu' volte.
     private var receipts: Set<String> = []
+    /// Uno: M45 e P9 sono le sole gratuite.
+    private var edition = 1
 
     public init() {}
 
     private enum CodingKeys: String, CodingKey {
-        case souls, weapons, paints, gloves, doors, painted, glove, door, records, matches, totalKills, today, day, claimed, receipts
+        case souls, weapons, paints, gloves, doors, painted, glove, door, records, matches, totalKills, today, day, claimed, receipts, edition
     }
 
     /// Un campo che manca o non si capisce vale il suo inizio: perdere una vernice si perdona, perdere tutto no.
@@ -126,6 +128,8 @@ public struct PlayerProfile: Sendable, Equatable, Codable {
         }
         souls = max(0, read(.souls) ?? 0)
         weapons = set(.weapons, SoulPrice.free)
+        // Con tutto sbloccato non si toglie niente: li' le due armi non erano un regalo.
+        if (read(.edition) ?? 0) < 1, weapons.count < WeaponKind.allCases.count { weapons.subtract(SoulPrice.onceFree) }
         paints = set(.paints, [.original])
         gloves = set(.gloves, [.standard])
         doors = set(.doors, [.blood])
@@ -160,6 +164,7 @@ public struct PlayerProfile: Sendable, Equatable, Codable {
         try values.encode(day, forKey: .day)
         try values.encode(claimed, forKey: .claimed)
         try values.encode(receipts, forKey: .receipts)
+        try values.encode(edition, forKey: .edition)
     }
 
     // MARK: - Guadagni
