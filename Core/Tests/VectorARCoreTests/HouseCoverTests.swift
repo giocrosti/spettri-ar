@@ -61,6 +61,14 @@ final class HouseCoverTests: XCTestCase {
         }
     }
 
+    /// Lembi sparsi su tutta l'altezza del vetro.
+    func testScatteredFlapsUpToTheTopDoNotMakeAWall() {
+        let flaps = sheet(x: 4, z: 0...4, y: 0...2.4) { along, up in (Int(along / 0.4) + Int(up / 0.24)) % 3 == 0 && up < 2.2 }
+        let mesh = HouseMesh(chunks: [ground, flaps])
+        XCTAssertLessThan(seen(mesh, at: [6, 2], from: 1.3), 0.9)
+        XCTAssertEqual(seen(mesh.cover(floor: 0), at: [6, 2], from: 1.3), 1)
+    }
+
     /// Dietro un quadro o uno specchio il LiDAR non vede il muro: da li' si vedeva la stanza accanto.
     func testAWallWithHolesHidesEverything() {
         let wall = sheet(x: 4, z: 0...4, y: 0...2.4) { along, up in

@@ -107,13 +107,16 @@ public extension HouseMesh {
         for cell in columns.keys {
             var steps: UInt16 = 0
             for next in around(cell, 1) { steps |= columns[next]?.steps ?? 0 }
-            // Un pensile o un riflesso che si ferma a mezz'aria ne riempie al piu' meta'.
-            shares[cell] = Float((steps >> UInt16(head)).nonzeroBitCount) / Float(Self.steps - head)
+            guard steps >> UInt16(head) != 0 else { continue }
+            // Un muro arriva fin sopra la testa, un riflesso su un vetro si ferma prima: senza l'ultimo gradino
+            // non vale niente, ma pesa sulla media dei vicini.
+            let whole = steps >> UInt16(Self.steps - 1) != 0
+            shares[cell] = whole ? Float((steps >> UInt16(head)).nonzeroBitCount) / Float(Self.steps - head) : 0
         }
         var solid: Set<SIMD2<Int32>> = []
-        for cell in columns.keys where shares[cell, default: 0] > 0 {
+        for cell in shares.keys {
             // I mobili accostati non fanno media, o il muro dietro sparirebbe.
-            let near = around(cell, 3).compactMap { shares[$0] }.filter { $0 > 0 }
+            let near = around(cell, 3).compactMap { shares[$0] }
             if near.reduce(0, +) / Float(near.count) >= wallShare { solid.insert(cell) }
         }
         var left = solid
