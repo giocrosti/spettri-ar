@@ -144,6 +144,9 @@ final class VectorARUITests: XCTestCase {
         XCTAssertTrue(yes.isEnabled)
         capture("Quale lasciare, scelta")
         yes.tap()
+        // Comprata, sale in cima fra le proprie: l'elenco deve averla seguita.
+        Thread.sleep(forTimeInterval: 1.5)
+        XCTAssertTrue(app.frame.contains(app.buttons["armory.vx6"].frame))
         capture("Minigun")
         app.swipeInArmory(to: "armory.ar556")
         app.buttons["armory.ar556"].tap()

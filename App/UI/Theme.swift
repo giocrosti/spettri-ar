@@ -120,6 +120,8 @@ struct DoorArt: View {
                 }.clipShape(shape)
             }
             .overlay { shape.stroke(Color(hue.core), lineWidth: 4) }
+            // Senza raggrupparla, la cornice farebbe luce anche dentro e gli angoli non sarebbero neri.
+            .compositingGroup()
             .shadow(color: Color(hue.core), radius: 9).shadow(color: Color(hue.core).opacity(0.7), radius: 20)
             .accessibilityHidden(true)
     }
