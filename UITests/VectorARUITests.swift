@@ -560,8 +560,11 @@ private extension XCUIApplication {
         let button = buttons[id]
         let list = scrollViews.firstMatch
         for _ in 0..<8 {
-            guard button.exists, !button.isHittable || button.frame.maxY > frame.maxY - 8 || button.frame.minY < 60 else { return }
-            if button.frame.midY > frame.midY { list.swipeUp(velocity: .slow) } else { list.swipeDown(velocity: .slow) }
+            guard button.exists else { return }
+            // Solo la posizione: chiedere se si puo' toccare una riga lontana dallo schermo fa fallire la prova.
+            let place = button.frame
+            guard place.maxY > frame.maxY - 8 || place.minY < 60 else { return }
+            if place.midY > frame.midY { list.swipeUp(velocity: .slow) } else { list.swipeDown(velocity: .slow) }
         }
     }
 }
