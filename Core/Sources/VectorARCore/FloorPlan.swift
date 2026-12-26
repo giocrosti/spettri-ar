@@ -8,9 +8,13 @@ public struct FloorPlan: Sendable, Equatable {
     public struct Wall: Codable, Sendable, Equatable {
         public var a: SIMD2<Float>
         public var b: SIMD2<Float>
-        public init(a: SIMD2<Float>, b: SIMD2<Float>) {
+        /// Un vetro grande: il LiDAR ci passa attraverso e la pianta crederebbe di poter uscire in giardino.
+        /// Assente nelle case salvate prima della 0.12.2.
+        public var glass: Bool?
+        public init(a: SIMD2<Float>, b: SIMD2<Float>, glass: Bool? = nil) {
             self.a = a
             self.b = b
+            self.glass = glass
         }
     }
 
@@ -57,6 +61,8 @@ public struct FloorPlan: Sendable, Equatable {
         case none
         /// Libero, ma troppo vicino a un muro per starci: gli stipiti di una porta stretta.
         case squeeze
+        /// Il vano di un ingresso scelto: da li' si entra in casa, non si esce per rientrare altrove.
+        case gate
         /// Nessuno ci ha mai puntato il LiDAR.
         case unseen
         /// Li' c'e' davvero una superficie.
@@ -189,6 +195,30 @@ public struct FloorPlan: Sendable, Equatable {
         }
     }
 
+    /// La pianta coi vani degli ingressi chiusi: i fantasmi nascono gia' dentro, e senza questo il piu'
+    /// lontano faceva il giro dal giardino passando per la vetrata accanto.
+    public func closing(_ gates: [GhostGate]) -> FloorPlan {
+        var plan = self
+        for gate in gates {
+            let middle = SIMD2<Float>(gate.center.x, gate.center.z)
+            let normal = SIMD2<Float>(gate.normal.x, gate.normal.z)
+            let reach = Int(((gate.width / 2 + 0.3) / FloorPlan.cell).rounded(.up))
+            guard let home = plan.index(middle) else { continue }
+            for j in max(0, home.z - reach)...min(plan.height - 1, home.z + reach) {
+                for i in max(0, home.x - reach)...min(plan.width - 1, home.x + reach) {
+                    let offset = plan.center(i, j) - middle
+                    let ahead = simd_dot(offset, normal)
+                    let aside = abs(offset.x * normal.y - offset.y * normal.x)
+                    let n: Int = j * plan.width + i
+                    guard abs(ahead) <= 0.15, aside <= gate.width / 2 + 0.1, plan.cells[n] != .wall else { continue }
+                    plan.cells[n] = .wall
+                    plan.barriers[n] = .gate
+                }
+            }
+        }
+        return plan
+    }
+
     /// Allarga la griglia fin oltre un punto: chi gioca puo' entrare dove nessuno ha mappato.
     mutating func grow(to point: SIMD2<Float>) {
         guard !cells.isEmpty, FloorPlan.usable([point.x, 0, point.y]) else { return }
@@ -303,7 +333,7 @@ public struct FloorPlan: Sendable, Equatable {
         for j in fromZ...toZ {
             for i in fromX...toX {
                 let n: Int = j * grid.width + i
-                if kinds[n] != .furniture { continue }
+                if kinds[n] == .wall || (kinds[n] == .free && wall.glass != true) { continue }
                 let worldX: Float = Float(i + grid.originX) * cell
                 let worldZ: Float = Float(j + grid.originZ) * cell
                 let point = SIMD2<Float>(worldX, worldZ)

@@ -9,6 +9,8 @@ import simd
 final class HouseView {
     /// Oltre questa distanza le mattonelle non si disegnano, e i fantasmi neppure.
     static let sight: Float = 12
+    /// La scansione intera, che serve solo a mirare stipiti e pavimento: non copre e non ferma niente.
+    static let survey = CollisionGroup(rawValue: 1 << 22)
     private let root = AnchorEntity(world: SIMD3<Float>.zero)
     private var covers: [(center: SIMD2<Float>, entity: ModelEntity)] = []
 
@@ -17,23 +19,33 @@ final class HouseView {
         view.scene.addAnchor(root)
     }
 
-    func build(_ mesh: HouseMesh) async throws {
-        for (index, tile) in mesh.tiles.enumerated() where !tile.indices.isEmpty {
+    /// `cover` e' quello che nasconde i fantasmi e ferma i colpi, `mesh` tutto quello che il LiDAR ha visto.
+    func build(_ mesh: HouseMesh, cover: HouseMesh) async throws {
+        for (index, tile) in cover.tiles.enumerated() where !tile.indices.isEmpty {
             var descriptor = MeshDescriptor(name: "tile")
             descriptor.positions = MeshBuffers.Positions(tile.vertices)
-            descriptor.primitives = .triangles(tile.indices.map { UInt32($0) })
-            let cover = ModelEntity(mesh: try MeshResource.generate(from: [descriptor]), materials: [OcclusionMaterial()])
-            let shape = try await ShapeResource.generateStaticMesh(positions: tile.vertices, faceIndices: tile.indices)
+            // Ogni faccia anche girata: di spalle un muro deve coprire e fermare lo stesso.
+            let faces = tile.indices + tile.indices.reversed()
+            descriptor.primitives = .triangles(faces.map { UInt32($0) })
+            let entity = ModelEntity(mesh: try MeshResource.generate(from: [descriptor]), materials: [OcclusionMaterial()])
             // Il corpo solido resta anche quando la mattonella non si disegna: i muri lontani contano lo stesso.
-            let solid = Entity()
-            solid.components.set(CollisionComponent(shapes: [shape], mode: .default,
-                                                    filter: CollisionFilter(group: .sceneUnderstanding, mask: .all)))
-            root.addChild(cover)
-            root.addChild(solid)
-            covers.append((tile.center, cover))
+            root.addChild(entity)
+            root.addChild(try await solid(tile, faces, CollisionFilter(group: .sceneUnderstanding, mask: .all)))
+            covers.append((tile.center, entity))
             // Una casa intera in un colpo solo fermerebbe l'immagine.
             if index % 4 == 3 { await Task.yield() }
         }
+        for (index, tile) in mesh.tiles.enumerated() where !tile.indices.isEmpty {
+            root.addChild(try await solid(tile, tile.indices, CollisionFilter(group: Self.survey, mask: [])))
+            if index % 4 == 3 { await Task.yield() }
+        }
+    }
+
+    private func solid(_ tile: HouseMesh.Tile, _ faces: [UInt16], _ filter: CollisionFilter) async throws -> Entity {
+        let shape = try await ShapeResource.generateStaticMesh(positions: tile.vertices, faceIndices: faces)
+        let entity = Entity()
+        entity.components.set(CollisionComponent(shapes: [shape], mode: .default, filter: filter))
+        return entity
     }
 
     func update(player: SIMD3<Float>) {

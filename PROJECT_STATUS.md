@@ -1,4 +1,4 @@
-# SPETTRI AR 0.12.1
+# SPETTRI AR 0.12.2
 
 Copia separata di VECTOR AR (da `f7de77c`), repository `giocrosti/spettri-ar`. Bundle `it.spettriar.game`: si installa accanto all'originale. Target e scheme si chiamano ancora `VectorAR`.
 
@@ -10,7 +10,7 @@ Scansione di una stanza o della casa intera, piu' mappe salvate con nome, pianta
 - Fantasma rosso (`GhostKind.crimson`): da ondata 8, 6, 4 secondo il livello, vita tripla, un lancio di 2 fantasmini ogni 8 s a circa 1 m dal giocatore, massimo 4 vivi. `Grenade.swift`, `GhostMatch.volley/arc/launch`: pallini, scarica a catena, granate. `MapSketch.swift` e `MiniMap.swift`: mappina.
 - `Core/.../WeaponUpgrade.swift`: miglioramenti e scheda dell'arma. `ReloadMotion.swift`: tempi della ricarica.
 - `App/Rendering/HandModel.swift`, `WeaponRig.swift`: mani e arma in prima persona. `App/Ghost/ArmoryView.swift`: zaino e cassa.
-- `Core/.../HouseMesh.swift`, `FloorPlan.swift`, `HouseRoutes.swift`: mesh della casa a tessere, pianta, strade verso il giocatore; `HouseLinks.swift`: varchi dove la mappa e' spezzata. `App/House`: elenco delle mappe (`Mappe/<id>`, la casa della 0.9.0 si sposta da sola), editor di ingressi e casse, occlusione. I fantasmi lontani e non visti seguono la strada piu' breve; in vista valgono le regole complete.
+- `Core/.../HouseMesh.swift`, `FloorPlan.swift`, `HouseRoutes.swift`: mesh della casa a tessere, pianta, strade verso il giocatore; `HouseLinks.swift`: varchi dove la mappa e' spezzata; `HouseCover.swift`: che cosa nasconde i fantasmi e ferma i colpi. `App/House`: elenco delle mappe (`Mappe/<id>`, la casa della 0.9.0 si sposta da sola), editor di ingressi e casse, occlusione. I fantasmi lontani e non visti seguono la strada piu' breve; in vista valgono le regole complete.
 - Armi: modelli CC BY 4.0 (`Resources/LICENZE.md`, crediti in Impostazioni). `Scripts/build_weapons.py` (dentro Blender) li gira, li divide e aggiunge i pezzi; `pack_weapons.py` toglie i marchi e scrive gli USDZ; `draw_weapons.py` (Blender) disegna il negozio. Gli originali stanno in `Build/armi`, fuori da git. `generate_hands.py`: mani e loro posto sulle armi.
 - `App/Ghost`: resa, ingressi, casse, onde, partita, schermate, misure di fluidita'.
 
@@ -50,6 +50,8 @@ Account sviluppatore, nome definitivo, prodotti in App Store Connect e prova in 
 - 0.12.0, commit `4086653`, lo stesso dell'IPA: superati in CI compilazione iPhone, 229 test Core (due saltati: valgono solo in release) e 10 test UI (run 51696224504). Una vernice a 2048 punti richiede 0,2-0,35 s sul Mac di GitHub; intanto l'arma si vede coi colori originali. Guardate le 112 immagini del negozio, l'AR-556 in prima persona in Blender e le armi in mano nel simulatore. Mai visto: il risultato con RealityKit su iPhone (luce vera, metallo dell'oro, linee accese del fosforescente), memoria e fluidita' con piu' armi verniciate.
 - 0.12.0 provata dall'utente: i colori vanno bene; due ingressi su tre spenti ("da li' non si arriva a te") benche' raggiungibili. La finestra della cucina ha i pensili accanto, ad altezza della testa, e la pianta li prende per un muro.
 - 0.12.1: nessun ingresso si spegne piu'. `HouseLinks.swift` apre nella pianta i varchi che mancano (prima gli stipiti stretti, poi il pavimento mai visto, per ultimo una parete interna) e la ricalcola se chi gioca entra dove la mappa non arriva. Corretto anche un incastro precedente: il percorso saltava uno spigolo sottile e il fantasma ci restava piantato. Commit `e496761`, lo stesso dell'IPA: superati in CI compilazione iPhone, 236 test Core (due saltati: valgono solo in release) e 10 test UI (run 51756047708). I casi di `HouseLinksTests` sono case finte: sulla mappa vera dell'utente non e' ancora provato.
+- 0.12.1 provata dall'utente in una casa nuova con grandi vetrate: i fantasmi arrivano da piu' ingressi, ma si vedono a pezzi, scompaiono e ricompaiono. Copriva la mesh del LiDAR cosi' com'era, con lembi sospesi sui vetri e buchi nelle pareti.
+- 0.12.2: coprono solo i muri (interi, buchi chiusi) e i mobili fino a 1,1 m; niente davanti agli ingressi scelti. La mesh intera resta per mirare gli stipiti (`HouseView.survey`). Gli ingressi sono chiusi in uscita e le finestre riconosciute da ARKit contano come muri, cosi' nessuno passa dal giardino.
 - I Mac arm64 di GitHub sono spesso occupati: `runner=macos-15-intel` va bene per core e IPA, ma la prova UI li' supera i 40 minuti.
 
 Il codice dei droni e' ancora presente ma non raggiungibile dal menu.

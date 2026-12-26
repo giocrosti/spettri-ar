@@ -49,6 +49,7 @@ public extension FloorPlan {
             switch barrier(x, z) {
             case .none: return 1
             case .squeeze: return 10
+            case .gate: return 25
             case .unseen: return 40
             case .solid: return 100
             }

@@ -11,8 +11,8 @@ packages:
 settings:
   base:
     SWIFT_VERSION: '6.0'
-    MARKETING_VERSION: '0.12.1'
-    CURRENT_PROJECT_VERSION: '13'
+    MARKETING_VERSION: '0.12.2'
+    CURRENT_PROJECT_VERSION: '14'
   # SVILUPPO: acquisti finti, sezione Sviluppo e misure a fine partita. Va tolto da Release per l'App Store.
   configs:
     Debug:

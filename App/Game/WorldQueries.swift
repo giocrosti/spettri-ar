@@ -8,12 +8,18 @@ protocol WorldQueries: AnyObject {
     func raycast(origin: SIMD3<Float>, direction: SIMD3<Float>, length: Float) -> Float?
     func cameraSurface(origin: SIMD3<Float>, direction: SIMD3<Float>, length: Float) -> Float?
     func blocked(from: SIMD3<Float>, to: SIMD3<Float>, radius: Float) -> Bool
+    /// La superficie inquadrata per scegliere un punto della stanza, anche dove non copre nessuno.
+    func surveyed(origin: SIMD3<Float>, direction: SIMD3<Float>, length: Float) -> Float?
     func floorHeight(below point: SIMD3<Float>) -> Float?
 }
 
 extension WorldQueries {
     func cameraSurface(origin: SIMD3<Float>, direction: SIMD3<Float>, length: Float) -> Float? {
         raycast(origin: origin, direction: direction, length: length)
+    }
+
+    func surveyed(origin: SIMD3<Float>, direction: SIMD3<Float>, length: Float) -> Float? {
+        cameraSurface(origin: origin, direction: direction, length: length)
     }
 
     func unobstructed(from camera: SIMD3<Float>, to point: SIMD3<Float>) -> Bool {
@@ -78,6 +84,13 @@ final class ARWorldQueries: WorldQueries {
     func raycast(origin: SIMD3<Float>, direction: SIMD3<Float>, length: Float) -> Float? {
         scene.raycast(origin: origin, direction: direction, length: length,
                       query: .nearest, mask: .sceneUnderstanding, relativeTo: nil).first?.distance
+    }
+
+    func surveyed(origin: SIMD3<Float>, direction: SIMD3<Float>, length: Float) -> Float? {
+        let whole = scene.raycast(origin: origin, direction: direction, length: length,
+                                  query: .nearest, mask: HouseView.survey, relativeTo: nil).first?.distance
+        // Mentre si scansiona la mappa fatta manca, o non comprende la stanza nuova.
+        return CoverDepth.nearest(mesh: whole, depth: cameraSurface(origin: origin, direction: direction, length: length), length: length)
     }
 
     func blocked(from: SIMD3<Float>, to: SIMD3<Float>, radius: Float) -> Bool {

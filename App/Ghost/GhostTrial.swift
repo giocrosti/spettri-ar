@@ -125,6 +125,8 @@ final class GhostTrial: ObservableObject {
     private var knownWalls: [FloorPlan.Wall] = []
     private var house: HouseMesh?
     private var houseView: HouseView?
+    /// Gli ingressi lasciati liberi dalla copertura: cambiandoli va rifatta.
+    private var covered: [GhostGate] = []
     private var plan: FloorPlan?
     private var routes: HouseRoutes?
     /// La pianta su cui si gioca: quella della casa, coi varchi che le mancavano.
@@ -271,16 +273,16 @@ final class GhostTrial: ObservableObject {
         draft.stage = .relocating
         draft.message = tr("Carico la casa salvata…", "Loading your saved home…")
         Task { [weak self] in
-            let loaded = await Task.detached(priority: .userInitiated) { () -> (record: HouseRecord, mesh: HouseMesh, plan: FloorPlan, routes: HouseRoutes)? in
+            let loaded = await Task.detached(priority: .userInitiated) { () -> (record: HouseRecord, mesh: HouseMesh, cover: HouseMesh, plan: FloorPlan, routes: HouseRoutes)? in
                 guard let saved = try? HouseRecord.read(mapID) else { return nil }
                 let plan = FloorPlan(mesh: saved.mesh, floor: saved.record.floor, walls: saved.record.walls)
-                return (saved.record, saved.mesh, plan, HouseRoutes(plan: plan))
+                return (saved.record, saved.mesh, saved.mesh.cover(floor: saved.record.floor, gates: saved.record.gates), plan, HouseRoutes(plan: plan))
             }.value
             guard let self, let view = self.view else { return }
             let built = HouseView(view: view)
             guard let loaded,
                   let map = try? NSKeyedUnarchiver.unarchivedObject(ofClass: ARWorldMap.self, from: loaded.record.map),
-                  (try? await built.build(loaded.mesh)) != nil else {
+                  (try? await built.build(loaded.mesh, cover: loaded.cover)) != nil else {
                 built.remove()
                 self.loading = false
                 self.startOver(message: tr("La casa salvata non si legge più: va mappata di nuovo.", "The saved home can’t be read any more: map it again."))
@@ -288,6 +290,7 @@ final class GhostTrial: ObservableObject {
             }
             guard self.view === view else { built.remove(); return }
             self.houseView = built
+            self.covered = loaded.record.gates
             self.house = loaded.mesh
             self.plan = loaded.plan
             self.routes = loaded.routes
@@ -385,22 +388,23 @@ final class GhostTrial: ObservableObject {
             fresh = HouseView.chunks(frame.anchors)
         }
         let old = house
-        let bases = knownWalls + walls
-        let made = await Task.detached(priority: .userInitiated) { () -> (mesh: HouseMesh, plan: FloorPlan, routes: HouseRoutes) in
+        let bases = knownWalls + walls, entries = gates
+        let made = await Task.detached(priority: .userInitiated) { () -> (mesh: HouseMesh, cover: HouseMesh, plan: FloorPlan, routes: HouseRoutes) in
             var mesh = HouseMesh(chunks: fresh)
             if var known = old {
                 known.merge(mesh)
                 mesh = known
             }
             let plan = FloorPlan(mesh: mesh, floor: floor, walls: bases)
-            return (mesh, plan, HouseRoutes(plan: plan))
+            return (mesh, mesh.cover(floor: floor, gates: entries), plan, HouseRoutes(plan: plan))
         }.value
         guard self.view === view, !made.mesh.isEmpty else { return false }
         if !virtual {
             let built = HouseView(view: view)
-            guard (try? await built.build(made.mesh)) != nil, self.view === view else { built.remove(); return false }
+            guard (try? await built.build(made.mesh, cover: made.cover)) != nil, self.view === view else { built.remove(); return false }
             houseView?.remove()
             houseView = built
+            covered = entries
             view.environment.sceneUnderstanding.options = []
             view.debugOptions.remove(.showSceneUnderstanding)
             if running { view.session.run(capabilities.playing()) }
@@ -412,6 +416,19 @@ final class GhostTrial: ObservableObject {
         routes = made.routes
         knownWalls = bases
         walls = []
+        return true
+    }
+
+    /// Un ingresso aggiunto, spostato o tolto: davanti ai nuovi non deve restare niente che nasconda chi esce.
+    private func recover() async -> Bool {
+        guard let view, let house, let plan else { return false }
+        let entries = gates, floor = plan.floor
+        let cover = await Task.detached(priority: .userInitiated) { house.cover(floor: floor, gates: entries) }.value
+        let built = HouseView(view: view)
+        guard self.view === view, (try? await built.build(house, cover: cover)) != nil, self.view === view else { built.remove(); return false }
+        houseView?.remove()
+        houseView = built
+        covered = entries
         return true
     }
 
@@ -635,7 +652,7 @@ final class GhostTrial: ObservableObject {
         guard let floor = gates.first?.center.y, let ray = centerRay(), ray.direction.y < -0.05 else { return nil }
         let distance = (floor - ray.origin.y) / ray.direction.y
         guard distance > 0.4, distance < 4.5 else { return nil }
-        if let surface = world?.cameraSurface(origin: ray.origin, direction: ray.direction, length: distance),
+        if let surface = world?.surveyed(origin: ray.origin, direction: ray.direction, length: distance),
            surface < distance - 0.25 { return nil }
         let spot = ray.origin + ray.direction * distance
         guard gates.allSatisfy({ simd_distance($0.center, spot) > 0.7 }),
@@ -655,7 +672,7 @@ final class GhostTrial: ObservableObject {
     func markEdge() {
         // Tutti gli ingressi sullo stesso pavimento, anche se la stima si affina nel frattempo.
         guard let floor = gates.first?.center.y ?? floor, let ray = centerRay(),
-              let distance = world?.cameraSurface(origin: ray.origin, direction: ray.direction, length: virtual ? 12 : 5) else {
+              let distance = world?.surveyed(origin: ray.origin, direction: ray.direction, length: virtual ? 12 : 5) else {
             draft.message = tr("Nessuna superficie. Mira alla cornice o al muro accanto, non al vetro.", "No surface. Aim at the frame or the wall beside it, not the glass.")
             publish()
             return
@@ -714,13 +731,15 @@ final class GhostTrial: ObservableObject {
     func start() {
         guard !gates.isEmpty, [.ready, .lost].contains(draft.stage) else { return }
         clearMatch()
-        guard plan == nil || (!virtual && !draft.frozen) else { launch(); return }
+        let mapped = plan != nil && (virtual || draft.frozen)
+        guard !mapped || (!virtual && covered != gates) else { launch(); return }
         draft.stage = .preparing
         draft.message = tr("Preparo la casa…", "Getting your home ready…")
         publish()
         Task { [weak self] in
             guard let self else { return }
-            if await self.freeze() {
+            let ready = mapped ? await self.recover() : await self.freeze()
+            if ready {
                 self.launch()
             } else if self.draft.stage == .preparing {
                 self.settle()
@@ -734,7 +753,7 @@ final class GhostTrial: ObservableObject {
         guard let view, let plan else { return }
         // Ogni ingresso scelto deve funzionare, anche dove la mappa ha preso un pensile per un muro.
         let eye = (room?.cameraMatrix ?? view.cameraTransform.matrix).columns.3
-        let joined = Self.join(plan, gates: gates, player: [eye.x, eye.z])
+        let joined = Self.join(plan.closing(gates), gates: gates, player: [eye.x, eye.z])
         ground = joined.plan
         routes = joined.routes
         sought = nil
@@ -1391,8 +1410,9 @@ final class GhostTrial: ObservableObject {
             } else if let plane = anchor as? ARPlaneAnchor, plane.alignment == .horizontal, plane.classification == .floor {
                 measured = min(measured ?? .infinity, plane.transform.columns.3.y)
                 area += Self.area(plane)
-            } else if let plane = anchor as? ARPlaneAnchor, plane.alignment == .vertical, plane.classification == .wall,
-                      let base = Self.footprint(plane) {
+            } else if let plane = anchor as? ARPlaneAnchor, plane.alignment == .vertical, [.wall, .window].contains(plane.classification),
+                      var base = Self.footprint(plane) {
+                if plane.classification == .window { base.glass = true }
                 found.append(base)
             }
         }
@@ -1424,7 +1444,7 @@ final class GhostTrial: ObservableObject {
         if draft.stage == .crate {
             point = crateSpot()
         } else if let ray = centerRay(),
-                  let distance = world?.cameraSurface(origin: ray.origin, direction: ray.direction, length: virtual ? 12 : 5) {
+                  let distance = world?.surveyed(origin: ray.origin, direction: ray.direction, length: virtual ? 12 : 5) {
             point = ray.origin + ray.direction * distance
         }
         if let point { marker?.position = point }
