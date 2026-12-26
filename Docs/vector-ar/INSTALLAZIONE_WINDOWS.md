@@ -14,4 +14,4 @@ Il workflow si avvia solo su richiesta, ha un limite di 30 minuti e conserva gli
 
 ## Preparazione del telefono
 
-Segui [GUIDA_ALTSTORE.md](GUIDA_ALTSTORE.md) per configurare AltServer su Windows e [INSTALLAZIONE_IPHONE.md](INSTALLAZIONE_IPHONE.md) per la prova su iPhone.
+Segui [GUIDA_ALTSTORE.md](../../GUIDA_ALTSTORE.md) per configurare AltServer su Windows e [INSTALLAZIONE_IPHONE.md](INSTALLAZIONE_IPHONE.md) per la prova su iPhone.
