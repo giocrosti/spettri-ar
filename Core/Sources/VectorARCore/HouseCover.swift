@@ -17,7 +17,7 @@ public extension HouseMesh {
     /// Dal quinto gradino in su: piu' in basso un muro puo' essere coperto da un como'.
     private static let head = 4
     /// Quanta parete deve esserci ad altezza della testa, in media fra i vicini.
-    private static let wallShare: Float = 0.6
+    private static let wallShare: Float = 0.7
     /// Un tratto di muro piu' corto di sette colonne non si conta: di solito e' un montante, o un riflesso.
     private static let shortest = 7
     /// Un lembo isolato piu' piccolo di cosi' e' un riflesso, non un mobile.
@@ -43,9 +43,12 @@ public extension HouseMesh {
         var blocks: [SIMD3<Int32>: Float] = [:]
         eachTriangle { a, b, c in
             let middle = (a + b + c) / 3
+            let normal = simd_cross(b - a, c - a)
             if middle.y - floor < Self.coverHeight + Self.blockSide {
-                blocks[Self.block(middle), default: 0] += simd_length(simd_cross(b - a, c - a)) / 2
+                blocks[Self.block(middle), default: 0] += simd_length(normal) / 2
             }
+            // Il piano di un como' accostato al muro non dice niente del muro.
+            guard abs(normal.y) < 0.7 * simd_length(normal) else { return }
             Self.sample(a, b, c, floor: floor) { point in
                 let lift = point.y - floor - Self.firstStep
                 guard lift >= 0 else { return }
@@ -116,7 +119,7 @@ public extension HouseMesh {
         var solid: Set<SIMD2<Int32>> = []
         for cell in shares.keys {
             // I mobili accostati non fanno media, o il muro dietro sparirebbe.
-            let near = around(cell, 3).compactMap { shares[$0] }
+            let near = around(cell, 2).compactMap { shares[$0] }
             if near.reduce(0, +) / Float(near.count) >= wallShare { solid.insert(cell) }
         }
         var left = solid

@@ -87,6 +87,10 @@ final class HouseCoverTests: XCTestCase {
         let dresser = [sheet(x: 3.5, z: 1.2...2.8, y: 0...1.1), HouseSamples.box([3.5, 1.05, 1.2], [4, 1.1, 2.8])]
         let mesh = HouseMesh(chunks: [ground, wall] + dresser)
         XCTAssertEqual(seen(mesh.cover(floor: 0), at: [6, 2]), 0)
+        // Una libreria poco profonda, alta fino alle spalle.
+        let behind = sheet(x: 4, z: 0...4, y: 0...2.4) { along, up in !(1.2...2.8).contains(along) || up > 1.3 }
+        let shelf = [sheet(x: 3.7, z: 1.2...2.8, y: 0...1.3), HouseSamples.box([3.7, 1.25, 1.2], [4, 1.3, 2.8])]
+        XCTAssertEqual(seen(HouseMesh(chunks: [ground, behind] + shelf).cover(floor: 0), at: [6, 2]), 0)
     }
 
     func testAnOpenDoorStaysOpenAndLowFurnitureHidesOnlyTheLegs() {
