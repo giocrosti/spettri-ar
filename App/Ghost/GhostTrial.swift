@@ -1383,7 +1383,8 @@ final class GhostTrial: ObservableObject {
         switch event {
         case .waveStarted(let wave):
             let count = match.horde.rules.count
-            draft.message = tr("Ondata \(wave): \(count) fantasmi", "Wave \(wave): \(count) ghosts")
+            // Provando un'arma il messaggio resta quello della prova.
+            if tasting == nil { draft.message = tr("Ondata \(wave): \(count) fantasmi", "Wave \(wave): \(count) ghosts") }
             haptics.play(.bonus)
         case .waveCleared(let wave, let bonus):
             draft.message = crates.isEmpty ? tr("Ondata \(wave) superata: +\(bonus) ossa", "Wave \(wave) cleared: +\(bonus) bones")
@@ -1540,6 +1541,8 @@ final class GhostTrial: ObservableObject {
         guard plainDark else { shade?.show(scene); return }
         let inverse = camera.inverse, bounds = view.bounds
         let focal = room.map { bounds.height / 2 / CGFloat(tan($0.verticalFOV * .pi / 360)) }
+        // Qui la profondita' non c'e': senza guardare i fantasmi, porte e occhi si vedrebbero attraverso di loro.
+        let sheets = match.horde.slots.compactMap { $0 }.filter { $0.alive && !$0.remote }.map(\.pose.position)
         dark.show(scene, height: focal ?? bounds.height * 1.2, screen: { point in
             let local = inverse * SIMD4<Float>(point, 1)
             guard local.z < -0.1 else { return nil }
@@ -1548,6 +1551,14 @@ final class GhostTrial: ObservableObject {
         }, clear: { point in
             let way = point - eye, length = simd_length(way)
             guard length > 0.2 else { return true }
+            let covered = sheets.contains { sheet in
+                let ahead = simd_dot(sheet - eye, way / length)
+                // Mezzo metro prima: gli occhi non li copre il lenzuolo su cui stanno.
+                guard ahead > 0.3, ahead < length - 0.5 else { return false }
+                let place = eye + way * (ahead / length)
+                return simd_distance(SIMD2(place.x, place.z), SIMD2(sheet.x, sheet.z)) < 0.28 && place.y > sheet.y && place.y < sheet.y + 1.75
+            }
+            guard !covered else { return false }
             return world?.clear(eye, eye + way * ((length - 0.12) / length)) ?? true
         })
     }

@@ -52,7 +52,8 @@ struct GhostTrialScreen: View {
             DarkOverlay(feed: trial.dark).scaleEffect(state.scoped ? 2.2 : 1).ignoresSafeArea().allowsHitTesting(false)
             if state.scoped { scope.ignoresSafeArea().allowsHitTesting(false) }
             blood.opacity(state.stage == .playing && state.health <= 50 ? 0.35 : 0).ignoresSafeArea().allowsHitTesting(false)
-            if slapFlash > 0 { hurt.opacity(slapFlash).ignoresSafeArea().allowsHitTesting(false) }
+            // Sempre presente: messo dietro un `if` non comparirebbe mai, perche' uno e zero arrivano nello stesso aggiornamento.
+            hurt.opacity(slapFlash).ignoresSafeArea().allowsHitTesting(false).accessibilityHidden(slapFlash == 0)
             if [.firstEdge, .secondEdge, .crate, .editing, .playing].contains(state.stage) && state.panel == nil { reticle.ignoresSafeArea().allowsHitTesting(false) }
             if let bearing = state.bearing { direction(bearing).allowsHitTesting(false) }
             VStack {
@@ -76,6 +77,10 @@ struct GhostTrialScreen: View {
         }
         .onChange(of: state.slapSequence) { _, _ in
             slapFlash = 1
+            #if DEBUG
+            // Un secondo e' meno di quanto ci mette la prova automatica a fotografarlo.
+            if ProcessInfo.processInfo.arguments.contains("-HurtStays") { return }
+            #endif
             withAnimation(.easeIn(duration: 1)) { slapFlash = 0 }
         }
         .onChange(of: state.hitSequence) { _, _ in

@@ -244,7 +244,7 @@ final class VectorARUITests: XCTestCase {
     /// La quinta ondata: salta la luce, si accende la torcia, e chi colpisce si capisce da che lato.
     @MainActor
     func testLightsOut() {
-        let app = play(["-LateWave"])
+        let app = play(["-LateWave", "-HurtStays"])
         defer { XCUIDevice.shared.orientation = .portrait }
         let dark = app.descendants(matching: .any)["ghost.dark"]
         XCTAssertTrue(dark.waitForExistence(timeout: 30))
@@ -259,7 +259,8 @@ final class VectorARUITests: XCTestCase {
             Thread.sleep(forTimeInterval: 4)
             capture("Buio \(step)")
         }
-        if app.descendants(matching: .any)["ghost.hurt"].waitForExistence(timeout: 60) { capture("Colpito") }
+        XCTAssertTrue(app.descendants(matching: .any)["ghost.hurt"].waitForExistence(timeout: 150))
+        capture("Colpito")
         for step in 1...4 {
             fire.press(forDuration: 0.1)
             capture("Colpo a segno \(step)")
