@@ -69,12 +69,12 @@ public struct GhostMatch: Sendable {
     }
 
     /// Un minuto con un'arma non ancora sbloccata: niente danni, niente buio, e fuori dal profilo.
-    public static func taste(_ kind: WeaponKind, gates: [GhostGate]) -> GhostMatch {
+    public static func taste(_ kind: WeaponKind, gates: [GhostGate], seconds: Float = tasteTime) -> GhostMatch {
         var match = GhostMatch(level: .hard, gates: gates, money: GhostShop.price(kind), skipping: 1, interval: 2)
         _ = match.buy(kind)
         match.countdown = 1.5
         match.harmless = true
-        match.tasting = tasteTime
+        match.tasting = seconds
         return match
     }
 

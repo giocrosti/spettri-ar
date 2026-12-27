@@ -1,0 +1,80 @@
+name: Manda a TestFlight
+
+# Si avvia solo a mano. I quattro segreti li inserisce il proprietario: vedi GUIDA_TESTFLIGHT.md.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: testflight
+  cancel-in-progress: false
+
+# Con `shell: bash` GitHub accende pipefail: senza, un errore di xcodebuild passerebbe per buono.
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  invio:
+    runs-on: macos-15
+    timeout-minutes: 60
+    env:
+      # Dal 28 aprile 2026 Apple rifiuta le app costruite con un Xcode precedente al 26.
+      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
+      HOMEBREW_NO_AUTO_UPDATE: '1'
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Controlla i segreti
+        env:
+          KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ISSUER: ${{ secrets.ASC_ISSUER_ID }}
+          KEY: ${{ secrets.ASC_KEY_P8 }}
+          TEAM: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          for nome in KEY_ID ISSUER KEY TEAM; do
+            [[ -n "${!nome}" ]] || { echo "::error::Manca il segreto per $nome: vedi GUIDA_TESTFLIGHT.md"; exit 1; }
+          done
+
+      - name: Prepara il progetto
+        run: |
+          command -v xcodegen >/dev/null || brew install xcodegen
+          xcodegen generate --spec project.yml
+
+      # Senza firma: quella di sviluppo pretenderebbe un iPhone registrato. Si firma all'esportazione.
+      - name: Archivia
+        run: |
+          xcodebuild archive -project VectorAR.xcodeproj -scheme VectorAR -configuration Release \
+            -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/Spettri.xcarchive" \
+            CURRENT_PROJECT_VERSION="$(date -u +%Y%m%d%H%M)" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY= | grep -E "error:|warning: .*App/|ARCHIVE"
+
+      - name: Firma e carica
+        env:
+          KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ISSUER: ${{ secrets.ASC_ISSUER_ID }}
+          KEY: ${{ secrets.ASC_KEY_P8 }}
+          TEAM: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          chiave="$RUNNER_TEMP/AuthKey.p8"
+          trap 'rm -f "$chiave"' EXIT
+          (umask 077; printf '%s\n' "$KEY" > "$chiave")
+          cat > "$RUNNER_TEMP/opzioni.plist" <<PLIST
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+            <key>method</key><string>app-store-connect</string>
+            <key>destination</key><string>upload</string>
+            <key>signingStyle</key><string>automatic</string>
+            <key>teamID</key><string>$TEAM</string>
+            <key>testFlightInternalTestingOnly</key><true/>
+          </dict></plist>
+          PLIST
+          xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/Spettri.xcarchive" \
+            -exportOptionsPlist "$RUNNER_TEMP/opzioni.plist" -exportPath "$RUNNER_TEMP/esportata" \
+            -allowProvisioningUpdates -authenticationKeyPath "$chiave" \
+            -authenticationKeyID "$KEY_ID" -authenticationKeyIssuerID "$ISSUER"

@@ -796,7 +796,14 @@ final class GhostTrial: ObservableObject {
         match.harmless = arguments.contains("-GhostTest")
         testTarget = nil
         #endif
-        if let tasting { match = .taste(tasting, gates: gates) }
+        if let tasting {
+            var seconds = GhostMatch.tasteTime
+            #if DEBUG
+            // Il simulatore va piu' lento del tempo vero: un minuto di gioco ne dura anche cinque.
+            if ProcessInfo.processInfo.arguments.contains("-ShortTaste") { seconds = 8 }
+            #endif
+            match = .taste(tasting, gates: gates, seconds: seconds)
+        }
         match.darkness.steady = effects.reduced
         resting = gates.map { GhostVisual.restingCloth(pose: Ghost(gate: $0).pose, floor: $0.center.y) }
         map.prepare(plan)
@@ -831,7 +838,12 @@ final class GhostTrial: ObservableObject {
         effects.warm(at: [ahead.x, ahead.y, ahead.z])
         heart = Heartbeat()
         score = GhostScore()
-        if tasting == nil { startDark(in: view) }
+        var wanted = tasting == nil
+        #if DEBUG
+        // Le prove che non guardano il buio ne fanno a meno: il simulatore lo disegna a fatica.
+        if ProcessInfo.processInfo.arguments.contains("-LightsOn") { wanted = false }
+        #endif
+        if wanted { startDark(in: view) }
         self.match = match
         banked = MatchTally()
         draft.souls = 0

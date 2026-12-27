@@ -174,7 +174,15 @@ final class DarkFeed: ObservableObject {
 
     @Published private(set) var look = Look()
 
-    func clear() { if look != Look() { look = Look() } }
+    /// Chi si vede, segno per segno. Un raggio per ognuno a ogni fotogramma peserebbe proprio
+    /// sul telefono che e' gia' in affanno: dopo sei fotogrammi la risposta e' ancora buona.
+    private var sights: [Bool] = []
+    private var age = 0
+
+    func clear() {
+        sights = []
+        if look != Look() { look = Look() }
+    }
 
     /// `screen` porta un punto della stanza sullo schermo, `clear` dice se da qui lo si vede.
     func show(_ view: DarkView, height: CGFloat, screen: (SIMD3<Float>) -> CGPoint?, clear: (SIMD3<Float>) -> Bool) {
@@ -185,7 +193,13 @@ final class DarkFeed: ObservableObject {
             if next != look { look = next }
             return
         }
-        for sign in view.signs where clear(sign.center) {
+        let places = view.signs.map(\.center) + view.eyes.map(\.place)
+        age += 1
+        if age >= 6 || sights.count != places.count {
+            age = 0
+            sights = places.map(clear)
+        }
+        for (index, sign) in view.signs.enumerated() where sights[index] {
             let corners: [SIMD2<Float>] = sign.round
                 ? (0..<28).map { step in
                     let angle = Float(step) / 28 * 2 * .pi
@@ -198,7 +212,7 @@ final class DarkFeed: ObservableObject {
             next.marks.append(Look.Mark(points: points, color: sign.color))
         }
         let eye = view.camera.columns.3
-        for pupil in view.eyes where clear(pupil.place) {
+        for (index, pupil) in view.eyes.enumerated() where sights[view.signs.count + index] {
             guard let place = screen(pupil.place) else { continue }
             let away = CGFloat(max(0.3, simd_distance(pupil.place, [eye.x, eye.y, eye.z])))
             next.eyes.append(Look.Eye(place: place, radius: max(1.6, CGFloat(pupil.radius) / away * height), color: pupil.color))

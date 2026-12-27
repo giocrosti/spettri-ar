@@ -48,7 +48,7 @@ python Scripts/schermate.py Build/schermate-ui testGuide foglio.png
 - Tre lavori: `core` (test delle regole), `ui` (simulatore, circa 20 minuti), `ipa`. I Mac di GitHub mancano spesso: non e' un errore del codice.
 - Le schermate vanno **guardate**, non basta che le prove passino.
 - Il simulatore non disegna RealityKit: `SimulatorProjection.swift` mostra forme semplificate. Vernici, luci, vortice, occlusione, LiDAR e fluidita' si giudicano solo sull'iPhone.
-- Opzioni d'avvio per il simulatore: `-GhostTest` (nessun danno e mira automatica), `-SingleGhost`, `-LateWave` (parte dall'ondata 5: salta la luce), `-RedWave`, `-Armory`, `-UnlockAll`, `-PaintAll`, `-FreshProfile`, `-SampleMaps`, `-VectorAR.guideSeen YES|NO`.
+- Opzioni d'avvio per il simulatore: `-GhostTest` (nessun danno e mira automatica), `-SingleGhost`, `-LateWave` (parte dall'ondata 5: salta la luce), `-RedWave`, `-LightsOn` (senza buio), `-ShortTaste` (la prova di un'arma dura 8 secondi), `-Armory`, `-UnlockAll`, `-PaintAll`, `-FreshProfile`, `-SampleMaps`, `-VectorAR.guideSeen YES|NO`.
 - Le espressioni lunghe con array e tuple fanno arrendere il compilatore ("unable to type-check"): spezzale e scrivi i tipi.
 
 ## Consegnare una versione

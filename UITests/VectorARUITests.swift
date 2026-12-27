@@ -229,7 +229,7 @@ final class VectorARUITests: XCTestCase {
     /// Il fantasma rosso lancia davvero, e la mappina lo conta.
     @MainActor
     func testRedGhostAndMap() {
-        let app = play(["-RedWave"])
+        let app = play(["-RedWave", "-LightsOn"])
         defer { XCUIDevice.shared.orientation = .portrait }
         let map = app.descendants(matching: .any)["ghost.map"]
         XCTAssertTrue(map.waitForExistence(timeout: 30))
@@ -269,7 +269,7 @@ final class VectorARUITests: XCTestCase {
     /// Un'arma da sbloccare si prova per un minuto, e alla fine si torna all'armeria.
     @MainActor
     func testTryAWeaponBeforeUnlocking() {
-        let app = launch(["-FreshProfile", "-GhostTest"])
+        let app = launch(["-FreshProfile", "-GhostTest", "-ShortTaste"])
         app.press("home.weapons")
         XCTAssertTrue(app.buttons["weapon.sg12"].waitForExistence(timeout: 10))
         app.swipeInArmory(to: "weapon.sg12")

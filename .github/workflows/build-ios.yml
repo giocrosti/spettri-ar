@@ -17,6 +17,11 @@ on:
         type: choice
         options: [macos-15, macos-15-intel]
         default: macos-15
+      xcode:
+        description: Xcode; TestFlight vuole il 26, il simulatore delle prove e' quello del 16.4
+        type: choice
+        options: ['16.4', '26.3']
+        default: '16.4'
 
 permissions:
   contents: read
@@ -31,7 +36,7 @@ jobs:
     runs-on: ${{ inputs.runner }}
     timeout-minutes: 100
     env:
-      DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
+      DEVELOPER_DIR: /Applications/Xcode_${{ inputs.xcode }}.app/Contents/Developer
       HOMEBREW_NO_AUTO_UPDATE: '1'
       RUN_SIMULATOR_TESTS: ${{ inputs.run_ui_tests }}
       FASE: ${{ matrix.fase }}

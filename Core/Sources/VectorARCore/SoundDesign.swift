@@ -100,7 +100,7 @@ public enum SoundDesign {
         case .miniLand: profile = (0.16, 190, 70, 0.55, 5, 0.70)
         case .lampFlicker: profile = (0.22, 118, 126, 0.55, 1.2, 0.42)
         case .lampSwitch: profile = (0.09, 1500, 260, 0.62, 7, 0.90)
-        case .torchClick: profile = (0.05, 2600, 900, 0.40, 7, 0.60)
+        case .torchClick: profile = (0.06, 2600, 900, 0.40, 7, 0.60)
         case .impactWall: profile = (0.16, 240, 70, 0.85, 6, 0.70)
         case .impactWood: profile = (0.17, 420, 150, 0.45, 6, 0.75)
         case .impactGlass: profile = (0.42, 4200, 3100, 0.30, 4, 0.55)
