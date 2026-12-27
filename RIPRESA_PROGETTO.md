@@ -21,20 +21,23 @@ Sotto aggiungi quello che vuoi cambiare, e gli screenshot dal telefono: quelli v
 | Mappe, anime e sblocchi | Stanno solo sull'iPhone | Restano se si installa sopra senza cancellare l'app |
 | Conversazioni e screenshot | Non passano da Git | Le scelte sono in [DECISIONI.md](DECISIONI.md), gli esiti in [PROJECT_STATUS.md](PROJECT_STATUS.md) |
 
-## Punto di ripresa: 26 dicembre 2026
+## Punto di ripresa: 27 dicembre 2026
 
-- Ultima versione: **0.13.0**, build 15, compilata e provata in CI, unita a `main`. La 0.12.2 e' compresa.
-- **L'utente non ha ancora provato ne' la 0.12.2 ne' la 0.13.0.** L'installazione si e' fermata con l'errore -20970 di AltStore: dal 25 dicembre Apple rifiuta l'accesso di questi strumenti, anche con la password giusta. Non dipende dal gioco. Stato e consigli in [GUIDA_ALTSTORE.md](GUIDA_ALTSTORE.md).
-- L'artefatto della 0.13.0 scade il 2 gennaio 2027. Dopo, serve una nuova run su `main`.
+- Ultima versione: **0.14.0**, build 16 (buio e torcia, prezzi, audio, impatto, icona). Contiene 0.12.2 e 0.13.0.
+- **L'utente non ha ancora provato nessuna versione dopo la 0.12.1**: AltStore si ferma con l'errore -20970 di Apple ([GUIDA_ALTSTORE.md](GUIDA_ALTSTORE.md)). Il 27 dicembre ha chiesto di passare a TestFlight: si parte dall'iscrizione, che puo' fare solo l'utente ([GUIDA_TESTFLIGHT.md](GUIDA_TESTFLIGHT.md)).
+- I suoni dei fantasmi sono sintetici, in attesa del suo consenso a scaricare le registrazioni CC0 in [Docs/suoni-da-registrare.md](Docs/suoni-da-registrare.md).
+- Poi, una alla volta: 0.15 (mappa a mano, avvio rapido) e 0.16 (La notte col boss, iCloud).
 
-Da chiedere all'utente quando riesce a installarla:
+Mai visto da nessuno, perche' il simulatore non disegna RealityKit. Da chiedere all'utente alla prima prova:
 
-1. Nella casa con le vetrate i fantasmi si vedono interi ed entrano da tutti gli ingressi?
-2. Il vortice nella stanza gira bene, non e' storto ne' troppo forte? Non l'ha mai visto nessuno in RealityKit.
-3. Riepilogo di fine partita: fps, scatti e "principale".
-4. Le anime arrivano al ritmo giusto?
+1. Al buio della quinta ondata il cono segue il mirino, e i muri nascondono occhi e vortici delle altre stanze? E' la prima verifica: dipende dalla profondita' dei muri invisibili in `Dark.metal`.
+2. Occhi, anelli dell'urlo e cerchi a terra si vedono fuori dal cono? Il buio sembra uguale di giorno e di sera?
+3. Riepilogo di fine partita dopo dieci minuti: fps (almeno 40), "grafica", "senza profondita'", "buio semplice". Manca la misura di partenza: la 0.13.0 non e' mai stata provata.
+4. I fori stanno appoggiati alle pareti? L'arco rosso viene dal lato giusto?
+5. Suoni e musica: nessuno li ha ancora ascoltati.
+6. Dalla 0.12.2 e 0.13.0: fantasmi interi e da tutti gli ingressi nella casa con le vetrate, vortice nella stanza, ritmo delle anime.
 
 ## Prima dell'App Store
 
 - Dall'utente: account sviluppatore Apple (99 € l'anno), nome definitivo, nome di chi pubblica ed email di contatto pubblica, rilettura dei testi legali da parte di una persona competente.
-- Da fare: prodotti in App Store Connect e prova in sandbox (StoreKit non e' mai stato provato davvero), `SVILUPPO` tolto da Release, icona, schermate e scheda, email al posto della pagina delle segnalazioni in `LegalScreens.swift` e `PRIVACY.md`.
+- Da fare: prodotti in App Store Connect e prova in sandbox (StoreKit non e' mai stato provato davvero), `SVILUPPO` tolto da Release, schermate e scheda, email al posto della pagina delle segnalazioni in `LegalScreens.swift` e `PRIVACY.md`.
