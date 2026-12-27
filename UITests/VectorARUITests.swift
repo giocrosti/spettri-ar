@@ -272,9 +272,8 @@ final class VectorARUITests: XCTestCase {
     func testTryAWeaponBeforeUnlocking() {
         let app = launch(["-FreshProfile", "-GhostTest", "-ShortTaste"])
         app.press("home.weapons")
-        XCTAssertTrue(app.buttons["weapon.sg12"].waitForExistence(timeout: 10))
-        app.swipeInArmory(to: "weapon.sg12")
-        app.press("weapon.sg12")
+        // La prima bloccata: si vede senza scorrere, e l'elenco che scorre supera a volte la riga cercata.
+        app.press("weapon.smg9")
         XCTAssertTrue(app.buttons["weapon.taste"].waitForExistence(timeout: 5))
         capture("Armeria con la prova")
         app.press("weapon.taste")
@@ -282,7 +281,7 @@ final class VectorARUITests: XCTestCase {
         let running = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS 'Prova'"), object: wave)
         XCTAssertEqual(XCTWaiter.wait(for: [running], timeout: 40), .completed)
         XCTAssertFalse(app.buttons["ghost.backpack"].exists)
-        XCTAssertTrue(app.staticTexts["ghost.weapon"].label.contains("SG"))
+        XCTAssertTrue(app.staticTexts["ghost.weapon"].label.contains("SMG"))
         capture("Prova dell'arma")
         let back = app.buttons["taste.back"]
         XCTAssertTrue(back.waitForExistence(timeout: 150))
