@@ -39,8 +39,8 @@ struct GhostTrialScreen: View {
     @State private var hitFlash = 0.0
     private let ice = Color(red: 0.72, green: 0.90, blue: 1)
 
-    init(virtual: Bool, saved: HouseInfo? = nil) {
-        _trial = StateObject(wrappedValue: GhostTrial(virtual: virtual, saved: saved))
+    init(virtual: Bool, saved: HouseInfo? = nil, tasting: WeaponKind? = nil) {
+        _trial = StateObject(wrappedValue: GhostTrial(virtual: virtual, saved: saved, tasting: tasting))
     }
 
     private var state: GhostTrialState { trial.state }
@@ -49,10 +49,10 @@ struct GhostTrialScreen: View {
         ZStack {
             // L'ingrandimento e' dell'immagine gia' disegnata, attorno al centro: la mira non cambia.
             GhostCameraView(trial: trial).scaleEffect(state.scoped ? 2.2 : 1).ignoresSafeArea()
+            DarkOverlay(feed: trial.dark).scaleEffect(state.scoped ? 2.2 : 1).ignoresSafeArea().allowsHitTesting(false)
             if state.scoped { scope.ignoresSafeArea().allowsHitTesting(false) }
-            RadialGradient(colors: [.clear, .red.opacity(0.75)], center: .center, startRadius: 90, endRadius: 460)
-                .opacity(max(slapFlash, state.stage == .playing && state.health <= 50 ? 0.35 : 0))
-                .ignoresSafeArea().allowsHitTesting(false)
+            blood.opacity(state.stage == .playing && state.health <= 50 ? 0.35 : 0).ignoresSafeArea().allowsHitTesting(false)
+            if slapFlash > 0 { hurt.opacity(slapFlash).ignoresSafeArea().allowsHitTesting(false) }
             if [.firstEdge, .secondEdge, .crate, .editing, .playing].contains(state.stage) && state.panel == nil { reticle.ignoresSafeArea().allowsHitTesting(false) }
             if let bearing = state.bearing { direction(bearing).allowsHitTesting(false) }
             VStack {
@@ -76,12 +76,32 @@ struct GhostTrialScreen: View {
         }
         .onChange(of: state.slapSequence) { _, _ in
             slapFlash = 1
-            withAnimation(.easeOut(duration: 0.7)) { slapFlash = 0 }
+            withAnimation(.easeIn(duration: 1)) { slapFlash = 0 }
         }
         .onChange(of: state.hitSequence) { _, _ in
             hitFlash = 1
-            withAnimation(.easeOut(duration: 0.28)) { hitFlash = 0 }
+            withAnimation(.easeOut(duration: state.hitWasKill ? 0.5 : 0.28)) { hitFlash = 0 }
         }
+    }
+
+    private var blood: some View {
+        RadialGradient(colors: [.clear, .red.opacity(0.75)], center: .center, startRadius: 90, endRadius: 460)
+    }
+
+    /// Il danno appena preso: arco attorno al mirino e rosso ai bordi, solo dal lato di chi ha colpito.
+    private var hurt: some View {
+        let turn = Angle.radians(state.hurtAngle)
+        return ZStack {
+            blood.mask {
+                AngularGradient(stops: [.init(color: .white, location: 0), .init(color: .white, location: 0.07), .init(color: .clear, location: 0.2),
+                                        .init(color: .clear, location: 0.8), .init(color: .white, location: 0.93), .init(color: .white, location: 1)],
+                                center: .center, angle: turn - .degrees(90))
+            }
+            Circle().trim(from: 0.66, to: 0.84).stroke(Color.red, style: StrokeStyle(lineWidth: 11, lineCap: .round))
+                .frame(width: 168, height: 168).rotationEffect(turn).shadow(color: .black, radius: 3)
+        }
+        .accessibilityElement().accessibilityLabel(tr("Colpito", "Hit")).accessibilityIdentifier("ghost.hurt")
+        .accessibilityValue("\(Int(turn.degrees.rounded()))")
     }
 
     private var top: some View {
@@ -93,7 +113,9 @@ struct GhostTrialScreen: View {
             }.accessibilityLabel(tr("Esci", "Exit")).accessibilityIdentifier("ghost.exit")
             if state.stage == .playing {
                 corner("pause.fill", tr("Pausa", "Pause"), id: "ghost.pause") { trial.show(.paused) }
-                corner("backpack.fill", tr("Zaino", "Backpack"), id: "ghost.backpack") { trial.show(.backpack) }
+                if trial.tasting == nil {
+                    corner("backpack.fill", tr("Zaino", "Backpack"), id: "ghost.backpack") { trial.show(.backpack) }
+                }
             }
             Spacer()
             Text(state.tracking || state.stage == .relocating ? state.message : tr("Posizione persa. Muovi piano il telefono e inquadra la stanza.", "Tracking lost. Move the phone slowly and point it at the room."))
@@ -111,7 +133,7 @@ struct GhostTrialScreen: View {
                         .foregroundStyle(state.health <= 50 ? Color.red : Color.white)
                 }
                 HStack(spacing: 12) {
-                    Text(state.countdown == nil ? tr("Ondata \(state.wave) · restano \(state.remaining)", "Wave \(state.wave) · \(state.remaining) left") : tr("Ondata \(state.wave)", "Wave \(state.wave)"))
+                    Text(state.tasteLeft.map { tr("Prova · \($0) s", "Trial · \($0) s") } ?? (state.countdown == nil ? tr("Ondata \(state.wave) · restano \(state.remaining)", "Wave \(state.wave) · \(state.remaining) left") : tr("Ondata \(state.wave)", "Wave \(state.wave)")))
                         .foregroundStyle(.white.opacity(0.85))
                         .accessibilityIdentifier("ghost.wave")
                     Label("\(state.kills)", systemImage: "scope").foregroundStyle(ice)
@@ -142,7 +164,7 @@ struct GhostTrialScreen: View {
                     .font(.headline.monospacedDigit()).foregroundStyle(.white.opacity(0.8))
                 HStack(spacing: 14) {
                     action(tr("Riprendi", "Resume"), "play.fill", id: "pause.resume") { trial.closePanel() }
-                    action(tr("Zaino", "Backpack"), "backpack.fill", id: "pause.backpack", quiet: true) { trial.show(.backpack) }
+                    if trial.tasting == nil { action(tr("Zaino", "Backpack"), "backpack.fill", id: "pause.backpack", quiet: true) { trial.show(.backpack) } }
                     action(tr("Esci", "Exit"), "xmark", id: "pause.exit", quiet: true) { dismiss() }
                 }
             }
@@ -226,6 +248,11 @@ struct GhostTrialScreen: View {
                     Spacer()
                     fireButton
                 }
+            }
+        case .lost where trial.tasting != nil:
+            HStack(spacing: 14) {
+                action(tr("Torna all’armeria", "Back to the armory"), "chevron.left", id: "taste.back") { dismiss() }
+                action(tr("Prova ancora", "Try it again"), "arrow.counterclockwise", id: "taste.again", quiet: true) { trial.start() }
             }
         case .lost:
             VStack(spacing: 10) {
@@ -414,10 +441,15 @@ struct GhostTrialScreen: View {
             Circle().fill(state.onTarget ? Color.red : Color.white).frame(width: state.aiming ? 3 : 5, height: state.aiming ? 3 : 5)
             Circle().stroke(state.onTarget ? Color.red : Color.white.opacity(0.7), lineWidth: 1.5).frame(width: 30, height: 30)
                 .opacity(state.aiming ? 0 : 1)
+            // Caduto: rosso, piu' grande e con un anello. Colpito: le quattro tacche di sempre.
             ForEach(0..<4) { index in
-                Capsule().fill(state.hitWasHead ? Color.yellow : Color.white).frame(width: 3, height: 13)
-                    .offset(y: -17).rotationEffect(.degrees(Double(index) * 90 + 45))
+                Capsule().fill(state.hitWasKill ? Color.red : state.hitWasHead ? Color.yellow : Color.white)
+                    .frame(width: state.hitWasKill ? 5 : 3, height: state.hitWasKill ? 20 : 13)
+                    .offset(y: state.hitWasKill ? -24 : -17).rotationEffect(.degrees(Double(index) * 90 + 45))
             }.opacity(hitFlash)
+            if state.hitWasKill {
+                Circle().stroke(Color.red, lineWidth: 3).frame(width: 50, height: 50).scaleEffect(1.5 - 0.5 * hitFlash).opacity(hitFlash)
+            }
         }
         .shadow(color: .black, radius: 2)
         .frame(maxWidth: .infinity, maxHeight: .infinity)

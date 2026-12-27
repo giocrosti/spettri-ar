@@ -8,7 +8,9 @@ final class GameAudio {
     private let preferences = GamePreferences.shared
     private let format = AVAudioFormat(standardFormatWithSampleRate: 44_100, channels: 1)!
     private let weaponFormat = AVAudioFormat(standardFormatWithSampleRate: 44_100, channels: 2)!
-    private var buffers: [SoundCue: AVAudioPCMBuffer] = [:]
+    private var buffers: [SoundCue: [AVAudioPCMBuffer]] = [:]
+    /// L'ultima voce usata per ogni segnale: due volte di fila la stessa si nota.
+    private var lastTake: [SoundCue: Int] = [:]
     private var weaponBuffers: [SoundCue: [AVAudioPCMBuffer]] = [:]
     private var engine: AVAudioEngine?
     private var environment: AVAudioEnvironmentNode?
@@ -29,13 +31,17 @@ final class GameAudio {
     private var musicIntensity: Float = 0.1
     private var targetIntensity: Float = 0.1
     private var audioWasEnabled = true
-    /// La prova del fantasma tiene la stanza in silenzio: si deve sentire da dove arriva.
-    private var musicEnabled = true
+    /// Coi fantasmi la musica la dirige `GhostScore`; coi droni cresce con le ondate.
+    private var directed = false
+    private var score: (tension: Float, combat: Float) = (0, 0)
+    private var played: (tension: Float, combat: Float) = (0, 0)
 
-    func start(music: Bool) {
-        musicEnabled = music
+    func startDirected() {
+        directed = true
         start()
     }
+
+    func setScore(tension: Float, combat: Float) { score = (tension, combat) }
 
     func start() {
         audioWasEnabled = preferences.audioEnabled
@@ -100,17 +106,12 @@ final class GameAudio {
             newEngine.connect(risingMusic, to: newEngine.mainMixerNode, format: format)
             if buffers.isEmpty {
                 for cue in SoundCue.allCases where !cue.usesWeaponChannel {
-                    buffers[cue] = loadBuffer(cue.rawValue, format: format) ?? makeBuffer(cue, format: format)
+                    buffers[cue] = takes(of: cue, format: format)
                 }
             }
             if weaponBuffers.isEmpty {
                 for cue in SoundCue.allCases where cue.usesWeaponChannel {
-                    let variants = (1...3).compactMap {
-                        loadBuffer("\(cue.rawValue)_\($0)", format: weaponFormat)
-                    }
-                    weaponBuffers[cue] = variants.isEmpty
-                        ? makeBuffer(cue, format: weaponFormat).map { [$0] }
-                        : variants
+                    weaponBuffers[cue] = takes(of: cue, format: weaponFormat)
                 }
             }
             newEngine.prepare()
@@ -123,10 +124,10 @@ final class GameAudio {
             droneVoices = droneNodes
             ambient = background
             tension = risingMusic
-            if let buffer = buffers[.ambient] {
+            if let buffer = buffers[directed ? .ghostTension : .ambient]?.first {
                 background.scheduleBuffer(buffer, at: nil, options: .loops)
             }
-            if let buffer = buffers[.musicTension] {
+            if let buffer = buffers[directed ? .ghostFight : .musicTension]?.first {
                 risingMusic.scheduleBuffer(buffer, at: nil, options: .loops)
             }
             wakeVoices()
@@ -165,9 +166,9 @@ final class GameAudio {
         applyMusicVolume()
     }
 
-    func confirmHit() {
+    func confirmHit(kill: Bool = false) {
         guard preferences.audioEnabled, engine?.isRunning == true,
-              let tick = confirmation, let buffer = buffers[.confirmed] else { return }
+              let tick = confirmation, let buffer = buffers[kill ? .banished : .confirmed]?.first else { return }
         tick.volume = Float(preferences.effectsVolume)
         tick.scheduleBuffer(buffer, at: nil, options: .interrupts)
         if !tick.isPlaying { tick.play() }
@@ -185,7 +186,11 @@ final class GameAudio {
             restart(node, with: buffer)
             return
         }
-        guard let buffer = buffers[cue], !voices.isEmpty else { return }
+        guard let takes = buffers[cue], !takes.isEmpty, !voices.isEmpty else { return }
+        var take = Int.random(in: takes.indices)
+        if take == lastTake[cue] { take = (take + 1) % takes.count }
+        lastTake[cue] = take
+        let buffer = takes[take]
         let node = voices[nextVoice]
         nextVoice = (nextVoice + 1) % voices.count
         let centered = listener + forward * 0.25
@@ -194,6 +199,7 @@ final class GameAudio {
         let algorithm: AVAudio3DMixingRenderingAlgorithm = preferences.spatialAudioEnabled
             && DevicePerformance.tuning(for: preferences.graphicsProfile).preferredFPS == 60 ? .auto : .equalPowerPanning
         if node.renderingAlgorithm != algorithm { node.renderingAlgorithm = algorithm }
+        node.rate = cue.variants > 1 ? Float.random(in: 0.95...1.05) : 1
         node.volume = Float(preferences.effectsVolume)
         restart(node, with: buffer)
     }
@@ -214,7 +220,7 @@ final class GameAudio {
             index = assigned
         } else {
             guard let free = droneVoices.indices.first(where: { !droneAssignments.values.contains($0) }),
-                  let buffer = buffers[.drone(kind)] else { return }
+                  let buffer = buffers[.drone(kind)]?.first else { return }
             index = free
             droneAssignments[id] = free
             let node = droneVoices[free]
@@ -275,6 +281,8 @@ final class GameAudio {
         engine = nil
         musicIntensity = 0.1
         targetIntensity = 0.1
+        score = (0, 0)
+        played = (0, 0)
         nextVoice = 0
         nextWeaponVoice = 0
         if sessionActive {
@@ -299,17 +307,33 @@ final class GameAudio {
     }
 
     private func applyMusicVolume() {
+        if directed {
+            // Un gradino di volume si sentirebbe come un clic.
+            played.tension += (score.tension - played.tension) * 0.15
+            played.combat += (score.combat - played.combat) * 0.15
+            let level = Float(preferences.musicVolume)
+            ambient?.volume = level * played.tension
+            tension?.volume = level * played.combat
+            return
+        }
         let volume = Float(preferences.ambientVolume)
         ambient?.volume = volume * 0.70
         tension?.volume = volume * musicIntensity * 0.75
     }
 
     private func startMusic() {
-        guard musicEnabled else { return }
         let hostTime = mach_absolute_time() + AVAudioTime.hostTime(forSeconds: 0.05)
         let time = AVAudioTime(hostTime: hostTime)
         if ambient?.isPlaying == false { ambient?.play(at: time) }
         if tension?.isPlaying == false { tension?.play(at: time) }
+    }
+
+    /// Le registrazioni numerate, o quella sola, o le voci sintetiche di riserva.
+    private func takes(of cue: SoundCue, format: AVAudioFormat) -> [AVAudioPCMBuffer] {
+        let numbered = (1...cue.variants).compactMap { loadBuffer("\(cue.rawValue)_\($0)", format: format) }
+        if !numbered.isEmpty { return numbered }
+        if let single = loadBuffer(cue.rawValue, format: format) { return [single] }
+        return (0..<cue.variants).compactMap { makeBuffer(cue, format: format, variant: $0) }
     }
 
     private func loadBuffer(_ name: String, format: AVAudioFormat) -> AVAudioPCMBuffer? {
@@ -327,8 +351,8 @@ final class GameAudio {
         } catch { return nil }
     }
 
-    private func makeBuffer(_ cue: SoundCue, format: AVAudioFormat) -> AVAudioPCMBuffer? {
-        let samples = SoundDesign.samples(for: cue)
+    private func makeBuffer(_ cue: SoundCue, format: AVAudioFormat, variant: Int) -> AVAudioPCMBuffer? {
+        let samples = SoundDesign.samples(for: cue, variant: variant)
         guard let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(samples.count)),
               let channels = buffer.floatChannelData else { return nil }
         buffer.frameLength = AVAudioFrameCount(samples.count)

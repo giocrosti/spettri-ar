@@ -12,6 +12,21 @@ final class SoundDesignTests: XCTestCase {
         }
     }
 
+    /// Senza registrazioni le varianti si sintetizzano: devono essere davvero diverse.
+    func testVoicesHaveDistinctVariants() {
+        for cue in SoundCue.allCases where cue.rawValue.hasPrefix("ghost") || cue.rawValue.hasPrefix("crimson") || cue == .miniGiggle {
+            guard cue.variants > 1 else { continue }
+            let takes = (0..<cue.variants).map { SoundDesign.samples(for: cue, sampleRate: 8_000, variant: $0) }
+            XCTAssertEqual(Set(takes).count, cue.variants, cue.rawValue)
+            XCTAssertTrue(takes.allSatisfy { $0.first == 0 && $0.allSatisfy { $0.isFinite && abs($0) <= 1 } })
+        }
+        let voices: [SoundCue] = [.ghostMoan, .ghostAttack, .ghostDeath, .ghostInhale, .ghostScream, .crimsonMoan, .crimsonCast,
+                                  .miniGiggle, .miniLand, .lampFlicker, .lampSwitch, .torchClick, .impactWall, .impactWood,
+                                  .impactGlass, .ghostTension, .ghostFight]
+        XCTAssertEqual(voices.reduce(0) { $0 + $1.variants }, 35)
+        XCTAssertEqual(Set(HitSurface.allCases.map { SoundCue.impact($0) }).count, 3)
+    }
+
     func testDeterministicDistinctWeaponCuesAndInvalidInput() {
         let pulse = SoundDesign.samples(for: .pulse, sampleRate: 8_000)
         XCTAssertEqual(pulse, SoundDesign.samples(for: .pulse, sampleRate: 8_000))

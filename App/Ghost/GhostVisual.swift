@@ -55,6 +55,9 @@ final class GhostVisual {
     private var cloths: [GhostKind: PhysicallyBasedMaterial] = [:]
     private var embers: [GhostKind: UnlitMaterial] = [:]
     private var holes: [Patch] = []
+    private var tears: [Patch] = []
+    /// Strappi sul davanti, dove li vede chi spara: petto, fianchi e pancia.
+    private static let rips: [(center: SIMD2<Float>, turn: Float)] = [([0.17, 0.56], 0.35), ([-0.20, 0.70], -0.30), ([0.06, 0.86], 0.12), ([-0.12, 0.50], -0.55)]
     private var mouthOpen: Float = 0
     private var lit = true
     /// Finche' esce dal varco, tutto cio' che sta oltre la soglia non si disegna.
@@ -120,7 +123,7 @@ final class GhostVisual {
         }
 
         sheetMesh = try Self.makeMesh(vertices: cloth.positions.count, indices: cloth.triangles)
-        let patches = Self.eyes.count + 1 + Self.maxHoles
+        let patches = Self.eyes.count + 1 + Self.maxHoles + GhostWear.tears
         var fans: [UInt32] = []
         for patch in 0..<patches {
             let base = UInt32(patch * (Patch.rim + 1))
@@ -143,11 +146,11 @@ final class GhostVisual {
         sheet.name = "ghostSurface"
         sheet.model = ModelComponent(mesh: try MeshResource(from: sheetMesh), materials: [material])
         var burnt = material
-        burnt.baseColor.tint = UIColor(red: 0.40, green: 0.37, blue: 0.42, alpha: 1)
+        burnt.baseColor.tint = Self.color(Self.tints[.screamer] ?? .one)
         var blood = material
-        blood.baseColor.tint = Self.crimson
+        blood.baseColor.tint = Self.color(Self.tints[.crimson] ?? .one)
         var pale = material
-        pale.baseColor.tint = UIColor(red: 0.95, green: 0.72, blue: 0.70, alpha: 1)
+        pale.baseColor.tint = Self.color(Self.tints[.mini] ?? .one)
         cloths = [.shroud: material, .screamer: burnt, .crimson: blood, .mini: pale]
 
         var black = UnlitMaterial(color: UIColor(white: 0.01, alpha: 1))
@@ -164,10 +167,8 @@ final class GhostVisual {
         }
         shadow.name = "ghostSurface"
 
-        let ember = UnlitMaterial(color: UIColor(red: 0.72, green: 0.90, blue: 1, alpha: 1))
-        embers = [.shroud: ember, .screamer: UnlitMaterial(color: UIColor(red: 1, green: 0.42, blue: 0.22, alpha: 1)),
-                  .crimson: UnlitMaterial(color: UIColor(red: 1, green: 0.86, blue: 0.30, alpha: 1)),
-                  .mini: UnlitMaterial(color: UIColor(red: 1, green: 0.30, blue: 0.22, alpha: 1))]
+        embers = Self.glows.mapValues { UnlitMaterial(color: Self.color($0)) }
+        let ember = embers[.shroud] ?? UnlitMaterial(color: .white)
         pupils = Self.eyes.map { _ in
             let pupil = ModelEntity(mesh: .generateSphere(radius: 0.007), materials: [ember])
             pupil.name = "ghostSurface"
@@ -188,6 +189,7 @@ final class GhostVisual {
         self.floor = floor / scale
         if threshold == nil { show(next.triangles) }
         holes = []
+        tears = []
         lit = true
         mouthOpen = 0
         self.kind = kind
@@ -222,6 +224,34 @@ final class GhostVisual {
         cloth.push(at: point, velocity: direction * 3.2)
     }
 
+    /// Piu' e' vicino a cadere, piu' la stoffa e' scura e a brandelli.
+    func wear(_ wear: GhostWear) {
+        guard wear.torn > tears.count else { return }
+        for rip in Self.rips[tears.count..<min(wear.torn, Self.rips.count)] {
+            tears.append(Patch(cloth: cloth, center: rip.center, size: [0.017, 0.105], turn: rip.turn, ragged: 0.28, offset: 0.005))
+        }
+        guard var material = cloths[kind] else { return }
+        let tint = Self.tints[kind] ?? [1, 1, 1]
+        material.baseColor.tint = Self.color(tint * wear.tone)
+        sheet.model?.materials = [material]
+    }
+
+    /// Gli occhi accesi, nella stanza: al buio si vedono anche fuori dalla torcia.
+    func gaze() -> [DarkEye] {
+        guard lit, root.isEnabled else { return [] }
+        return pupils.filter(\.isEnabled).map { pupil in
+            DarkEye(place: pupil.position * scale, radius: 0.0075 * pupil.scale.x * scale + 0.003, color: Self.glows[kind] ?? [1, 1, 1])
+        }
+    }
+
+    private static let tints: [GhostKind: SIMD3<Float>] = [.shroud: [1, 1, 1], .screamer: [0.40, 0.37, 0.42],
+                                                           .crimson: [0.50, 0.035, 0.04], .mini: [0.95, 0.72, 0.70]]
+    private static let glows: [GhostKind: SIMD3<Float>] = [.shroud: [0.72, 0.90, 1], .screamer: [1, 0.42, 0.22],
+                                                           .crimson: [1, 0.86, 0.30], .mini: [1, 0.30, 0.22]]
+    private static func color(_ value: SIMD3<Float>) -> UIColor {
+        UIColor(red: CGFloat(value.x), green: CGFloat(value.y), blue: CGFloat(value.z), alpha: 1)
+    }
+
     func die() {
         cloth.collapse()
         lit = false
@@ -237,9 +267,9 @@ final class GhostVisual {
         for index in stride(from: 0, to: shownTriangles.count, by: 3) {
             let ids = (0..<3).map { Int(shownTriangles[index + $0]) }
             let normal = (cloth.normals[ids[0]] + cloth.normals[ids[1]] + cloth.normals[ids[2]]) / 3
-            result.append((ids.map { trimmed(cloth.positions[$0]) * scale }, (0.45 + 0.5 * max(0, simd_dot(normal, sun))) * (kind == .screamer ? 0.45 : 1)))
+            result.append((ids.map { trimmed(cloth.positions[$0]) * scale }, (0.45 + 0.5 * max(0, simd_dot(normal, sun))) * (kind == .screamer ? 0.45 : 1) * (1 - 0.13 * Float(tears.count))))
         }
-        for patch in eyePatches + [mouth] where inside(cloth.surface(patch.anchors[0], offset: 0)) {
+        for patch in eyePatches + [mouth] + tears where inside(cloth.surface(patch.anchors[0], offset: 0)) {
             let points = patch.anchors.dropFirst().map { cloth.surface($0, offset: 0.012) * scale }
             result.append((points, 0))
         }
@@ -249,8 +279,6 @@ final class GhostVisual {
     /// Il disegno di controllo colora la stoffa come il materiale vero.
     var tone: SIMD3<Float> { kind == .crimson ? [0.62, 0.10, 0.10] : kind == .mini ? [0.95, 0.72, 0.70] : [1, 1, 1] }
     #endif
-
-    private static let crimson = UIColor(red: 0.50, green: 0.035, blue: 0.04, alpha: 1)
 
     private var mouth: Patch {
         (mouths[kind] ?? [])[min(Self.mouthSteps - 1, max(0, Int((mouthOpen * Float(Self.mouthSteps - 1)).rounded())))]
@@ -306,6 +334,7 @@ final class GhostVisual {
         var patches = eyePatches
         patches.append(mouth)
         patches += holes
+        patches += tears
         let stride = Patch.rim + 1
         marksMesh.withUnsafeMutableBytes(bufferIndex: 0) { raw in
             let vertices = raw.bindMemory(to: Vertex.self)

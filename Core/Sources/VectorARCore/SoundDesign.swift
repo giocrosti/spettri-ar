@@ -8,6 +8,29 @@ public enum SoundCue: String, CaseIterable, Sendable {
     case sg12, mg5, gl40, tz9, vx6, sr8, explosion, spinup
     case emptyClick, slide, casing
     case ghostMoan, ghostAttack, ghostSlap, ghostDeath, ghostInhale, ghostScream
+    case crimsonMoan, crimsonCast, miniGiggle, miniLand
+    case lampFlicker, lampSwitch, torchClick
+    case impactWall, impactWood, impactGlass, banished
+    case ghostTension, ghostFight
+
+    /// Quante voci diverse ha: la stessa ripetuta si riconosce subito. Con registrazioni o senza,
+    /// i file si chiamano `<segnale>_1`, `<segnale>_2`...
+    public var variants: Int {
+        switch self {
+        case .ghostMoan, .ghostDeath, .miniGiggle: 4
+        case .ghostAttack, .ghostScream, .crimsonMoan: 3
+        case .ghostInhale, .crimsonCast, .miniLand: 2
+        default: usesWeaponChannel ? 3 : 1
+        }
+    }
+
+    public static func impact(_ surface: HitSurface) -> SoundCue {
+        switch surface {
+        case .wall: .impactWall
+        case .wood: .impactWood
+        case .glass: .impactGlass
+        }
+    }
 
     public static func weapon(_ kind: WeaponKind) -> SoundCue {
         switch kind {
@@ -48,7 +71,7 @@ public enum SoundCue: String, CaseIterable, Sendable {
 
     public var isLoop: Bool {
         switch self {
-        case .ambient, .musicTension, .droneScout, .droneSentinel, .droneTitan, .dronePhantom: true
+        case .ambient, .musicTension, .ghostTension, .ghostFight, .droneScout, .droneSentinel, .droneTitan, .dronePhantom: true
         default: false
         }
     }
@@ -56,11 +79,11 @@ public enum SoundCue: String, CaseIterable, Sendable {
 
 /// Deterministic, original mono waveforms. The app builds AVAudio buffers from them.
 public enum SoundDesign {
-    public static func samples(for cue: SoundCue, sampleRate: Int = 44_100) -> [Float] {
+    public static func samples(for cue: SoundCue, sampleRate: Int = 44_100, variant: Int = 0) -> [Float] {
         guard (8_000...96_000).contains(sampleRate) else { return [] }
         if cue.isLoop { return loop(for: cue, sampleRate: sampleRate) }
         if let shot = ballisticShot(for: cue, sampleRate: sampleRate) { return shot }
-        if let voice = ghostVoice(for: cue, sampleRate: sampleRate) { return voice }
+        if let voice = ghostVoice(for: cue, sampleRate: sampleRate, variant: variant) { return voice }
 
         let profile: (duration: Double, start: Double, end: Double, noise: Double, decay: Double, level: Double)
         switch cue {
@@ -73,7 +96,15 @@ public enum SoundDesign {
         case .tz9: profile = (0.34, 320, 90, 0.60, 2, 0.60)
         case .explosion: profile = (1.2, 110, 30, 0.80, 4, 0.90)
         case .spinup: profile = (0.70, 40, 420, 0.25, -0.75, 0.28)
-        case .ghostMoan, .ghostAttack, .ghostDeath, .ghostInhale, .ghostScream: return []
+        case .ghostMoan, .ghostAttack, .ghostDeath, .ghostInhale, .ghostScream, .crimsonMoan, .crimsonCast, .miniGiggle: return []
+        case .miniLand: profile = (0.16, 190, 70, 0.55, 5, 0.70)
+        case .lampFlicker: profile = (0.22, 118, 126, 0.55, 1.2, 0.42)
+        case .lampSwitch: profile = (0.09, 1500, 260, 0.62, 7, 0.90)
+        case .torchClick: profile = (0.05, 2600, 900, 0.40, 7, 0.60)
+        case .impactWall: profile = (0.16, 240, 70, 0.85, 6, 0.70)
+        case .impactWood: profile = (0.17, 420, 150, 0.45, 6, 0.75)
+        case .impactGlass: profile = (0.42, 4200, 3100, 0.30, 4, 0.55)
+        case .banished: profile = (0.30, 520, 1560, 0.10, 3, 0.55)
         case .ghostSlap: profile = (0.24, 210, 60, 0.74, 5, 0.92)
         case .lx1: profile = (0.15, 2900, 420, 0.05, 4, 0.62)
         case .lxc: profile = (0.36, 1850, 160, 0.19, 3.3, 0.74)
@@ -93,7 +124,7 @@ public enum SoundDesign {
         case .whistle: profile = (0.25, 2100, 370, 0.38, 2, 0.46)
         case .shield: profile = (0.37, 245, 42, 0.46, 3.2, 0.86)
         case .heartbeat: profile = (0.21, 94, 41, 0.03, 5, 0.65)
-        case .ambient, .musicTension, .droneScout, .droneSentinel, .droneTitan, .dronePhantom: return []
+        case .ambient, .musicTension, .ghostTension, .ghostFight, .droneScout, .droneSentinel, .droneTitan, .dronePhantom: return []
         }
         let count = max(2, Int(profile.duration * Double(sampleRate)))
         var noiseSeed: UInt64 = 0x9E3779B97F4A7C15
@@ -155,8 +186,8 @@ public enum SoundDesign {
 
     /// Voce soffiata: una corda vocale sintetica dentro due risonanze che si
     /// spostano, come una bocca che cambia forma sotto la stoffa.
-    private static func ghostVoice(for cue: SoundCue, sampleRate: Int) -> [Float]? {
-        let profile: (duration: Double, pitch: Double, fall: Double, low: Double, high: Double, breath: Double, level: Double)
+    private static func ghostVoice(for cue: SoundCue, sampleRate: Int, variant: Int) -> [Float]? {
+        var profile: (duration: Double, pitch: Double, fall: Double, low: Double, high: Double, breath: Double, level: Double)
         switch cue {
         case .ghostMoan: profile = (1.9, 118, 0.72, 320, 640, 0.35, 0.62)
         case .ghostAttack: profile = (0.75, 150, 1.65, 480, 1150, 0.55, 0.85)
@@ -164,10 +195,21 @@ public enum SoundDesign {
         // Il respiro strozzato avvisa, l'urlo acuto parte insieme all'onda.
         case .ghostInhale: profile = (0.9, 240, 1.9, 700, 1500, 0.86, 0.70)
         case .ghostScream: profile = (1.15, 520, 0.78, 1250, 2300, 0.42, 0.95)
+        case .crimsonMoan: profile = (2.3, 62, 0.80, 210, 420, 0.40, 0.85)
+        case .crimsonCast: profile = (0.9, 84, 1.9, 300, 900, 0.50, 0.90)
+        case .miniGiggle: profile = (0.80, 410, 1.15, 1300, 2100, 0.30, 0.60)
         default: return nil
         }
+        // Le varianti cambiano altezza, durata e forma della bocca: la sola altezza sembrerebbe un nastro accelerato.
+        let shift = [1, 0.88, 1.13, 0.95][abs(variant) % 4], mouth = [1, 1.12, 0.93, 1.06][abs(variant) % 4]
+        profile.pitch *= shift
+        profile.duration *= [1, 1.14, 0.9, 1.05][abs(variant) % 4]
+        profile.low *= mouth
+        profile.high *= mouth
+        // La risatina e' una voce spezzata in tanti "ih".
+        let giggles = cue == .miniGiggle ? Double(5 + abs(variant) % 3) : 0
         let count = Int(profile.duration * Double(sampleRate))
-        var seed: UInt64 = 0x6057
+        var seed: UInt64 = 0x6057 &+ UInt64(abs(variant))
         var phase = 0.0
         var first = (0.0, 0.0)
         var second = (0.0, 0.0)
@@ -184,7 +226,8 @@ public enum SoundDesign {
             let formant = profile.low + (profile.high - profile.low) * sin(.pi * progress)
             let value = resonate(source, formant, 0.985, sampleRate, &first)
                 + 0.45 * resonate(source, formant * 2.6, 0.975, sampleRate, &second)
-            let envelope = min(1, progress / 0.18) * min(1, (1 - progress) / 0.35)
+            var envelope = min(1, progress / 0.18) * min(1, (1 - progress) / 0.35)
+            if giggles > 0 { envelope *= pow(max(0, sin(2 * .pi * giggles * progress)), 0.6) }
             raw.append(value * envelope)
         }
         let peak = max(1e-9, raw.map(abs).max() ?? 1)
@@ -201,6 +244,17 @@ public enum SoundDesign {
     }
 
     private static func loop(for cue: SoundCue, sampleRate: Int) -> [Float] {
+        if cue == .ghostTension || cue == .ghostFight {
+            // Riserva della musica vera (`Scripts/compose_music.py`): un bordone, e sopra un battito.
+            return (0..<(sampleRate * 8)).map { index in
+                let t = Double(index) / Double(sampleRate)
+                guard cue == .ghostFight else {
+                    return Float(0.16 * sin(2 * .pi * 55 * t) * (0.7 + 0.3 * sin(2 * .pi * t / 8)) + 0.07 * sin(2 * .pi * 58.25 * t))
+                }
+                let beat = (t * 2).truncatingRemainder(dividingBy: 1)
+                return Float(0.30 * sin(2 * .pi * 62 * t) * min(1, beat * 60) * exp(-9 * beat))
+            }
+        }
         if cue == .ambient || cue == .musicTension {
             let notes: [Double] = [55, 65.5, 49, 73.5]
             return (0..<(sampleRate * 8)).map { index in

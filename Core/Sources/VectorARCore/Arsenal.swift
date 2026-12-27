@@ -166,18 +166,20 @@ public enum GhostShop {
         switch kind {
         case .p9: 0
         case .m45: 750
-        case .pdw57: 1_350
-        case .smg9: 1_500
-        case .sg12: 2_000
-        case .ar556: 2_700
-        case .ak762: 3_300
-        case .lx1: 4_200
-        case .mg5: 4_500
-        case .sr8: 5_000
-        case .lxc: 5_250
-        case .gl40: 6_000
-        case .tz9: 8_000
-        case .vx6: 10_000
+        // Ogni arma deve potersi comprare entro la pausa dopo la quinta a Difficile (`GhostEconomy`):
+        // sbloccarne una con le anime e non riuscire mai a usarla era una beffa.
+        case .pdw57: 1_300
+        case .smg9: 1_400
+        case .sg12: 1_700
+        case .ar556: 2_000
+        case .ak762: 2_300
+        case .lx1: 2_600
+        case .mg5: 2_900
+        case .sr8: 3_100
+        case .lxc: 3_300
+        case .gl40: 3_600
+        case .tz9: 4_100
+        case .vx6: 4_800
         }
     }
 

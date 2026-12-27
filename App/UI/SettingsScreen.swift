@@ -30,6 +30,8 @@ struct SettingsScreen: View {
                 Toggle(tr("Audio spaziale", "Spatial audio"), isOn: $preferences.spatialAudioEnabled)
                 LabeledContent(tr("Volume", "Volume"), value: "\(Int(preferences.effectsVolume * 100))%")
                 Slider(value: $preferences.effectsVolume, in: 0...1).accessibilityLabel(tr("Volume", "Volume"))
+                LabeledContent(tr("Musica", "Music"), value: "\(Int(preferences.musicVolume * 100))%")
+                Slider(value: $preferences.musicVolume, in: 0...1).accessibilityLabel(tr("Musica", "Music")).accessibilityIdentifier("settings.music")
             }
             Section {
                 // Il rosso degli interruttori qui sembrerebbe un avviso.

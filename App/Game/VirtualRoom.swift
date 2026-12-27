@@ -159,6 +159,10 @@ final class VirtualRoom: NSObject, WorldQueries {
         queries.raycast(origin: origin, direction: direction, length: length)
     }
 
+    func struck(origin: SIMD3<Float>, direction: SIMD3<Float>, length: Float) -> (distance: Float, normal: SIMD3<Float>)? {
+        queries.struck(origin: origin, direction: direction, length: length)
+    }
+
     func blocked(from: SIMD3<Float>, to: SIMD3<Float>, radius: Float) -> Bool {
         queries.blocked(from: from, to: to, radius: radius)
     }

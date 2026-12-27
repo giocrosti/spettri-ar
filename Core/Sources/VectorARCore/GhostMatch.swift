@@ -8,7 +8,11 @@ public struct GhostMatch: Sendable {
         case ghost(slot: Int, GhostEvent)
         case waveStarted(Int)
         case waveCleared(Int, bonus: Int)
-        case screamHit
+        /// Da dove e' partito l'urlo: chi lo prende deve sapere da che parte girarsi.
+        case screamHit(from: SIMD3<Float>)
+        case light(Darkness.Event)
+        /// Finito il tempo di prova di un'arma.
+        case tasted
         /// Una granata scoppiata, coi fantasmi presi.
         case blast(at: SIMD3<Float>, hits: [Hit])
         case lost
@@ -25,6 +29,8 @@ public struct GhostMatch: Sendable {
     public static let firstPause: Float = 4
     public static let wavePause: Float = 15
     public static let startingMoney = 100
+    /// Quanto dura la prova gratuita di un'arma.
+    public static let tasteTime: Float = 60
 
     public let level: GhostLevel
     public let gates: [GhostGate]
@@ -46,6 +52,9 @@ public struct GhostMatch: Sendable {
     private var grenadeCount = 0
     private var screamCount = 0
     private let interval: Float
+    public var darkness = Darkness()
+    /// Secondi di prova rimasti; assente in una partita vera.
+    public private(set) var tasting: Float?
 
     public init(level: GhostLevel, gates: [GhostGate], money: Int = GhostMatch.startingMoney, skipping: Int = 0,
                 interval: Float = GhostMatch.wavePause) {
@@ -59,6 +68,16 @@ public struct GhostMatch: Sendable {
         horde = GhostHorde(gates: [], rules: WaveRules(level: level, wave: 1))
     }
 
+    /// Un minuto con un'arma non ancora sbloccata: niente danni, niente buio, e fuori dal profilo.
+    public static func taste(_ kind: WeaponKind, gates: [GhostGate]) -> GhostMatch {
+        var match = GhostMatch(level: .hard, gates: gates, money: GhostShop.price(kind), skipping: 1, interval: 2)
+        _ = match.buy(kind)
+        match.countdown = 1.5
+        match.harmless = true
+        match.tasting = tasteTime
+        return match
+    }
+
     /// `wall` dice dove nessun fantasma passa mai; `sight` risponde se dal punto si vede il giocatore; `reach` quanto e' libera una direzione.
     public mutating func update(_ dt: Float, player: SIMD3<Float>, sight: (SIMD3<Float>) -> Bool,
                                 reach: (SIMD3<Float>, SIMD3<Float>, Float) -> Float,
@@ -68,6 +87,13 @@ public struct GhostMatch: Sendable {
                                 blocked: (SIMD2<Float>) -> Bool) -> [Event] {
         guard dt.isFinite, dt > 0 else { return [] }
         var events: [Event] = []
+        if let left = tasting, phase != .lost {
+            tasting = max(0, left - dt)
+            if tasting == 0 {
+                phase = .lost
+                return [.tasted]
+            }
+        }
         if phase == .pause {
             countdown = max(0, countdown - dt)
             if countdown == 0 && !gates.isEmpty {
@@ -77,6 +103,9 @@ public struct GhostMatch: Sendable {
                 phase = .fighting
                 events.append(.waveStarted(wave))
             }
+        }
+        if tasting == nil {
+            events += darkness.update(dt, level: level, wave: wave, phase: phase, countdown: countdown).map { .light($0) }
         }
         if phase != .lost { health.update(dt) }
 
@@ -104,7 +133,7 @@ public struct GhostMatch: Sendable {
             case .flying: flying.append(scream)
             case .hit:
                 hurt(horde.rules.screamDamage)
-                events.append(.screamHit)
+                events.append(.screamHit(from: scream.origin))
             case .spent: break
             }
         }
@@ -116,7 +145,7 @@ public struct GhostMatch: Sendable {
             events.append(.lost)
         }
         if phase == .fighting && horde.finished {
-            let bonus = 100 + 25 * wave
+            let bonus = Self.bonus(wave)
             money += bonus
             tally.clear(wave)
             health.restore()
@@ -129,7 +158,9 @@ public struct GhostMatch: Sendable {
 
     /// I posti restano gli stessi fra le ondate: chi disegna si accorge del cambio dai seriali.
     private func nextHorde() -> GhostHorde {
-        var next = GhostHorde(gates: gates, rules: WaveRules(level: level, wave: wave), first: wave - 1)
+        let dark = tasting == nil && wave == Darkness.blackout(level)
+        var next = GhostHorde(gates: gates, rules: WaveRules(level: level, wave: wave), first: wave - 1,
+                              delay: dark ? Darkness.grace : 0)
         next.carrySerials(from: horde)
         return next
     }
@@ -141,7 +172,10 @@ public struct GhostMatch: Sendable {
 
     /// Salta l'attesa fra le ondate.
     public mutating func skipPause() {
-        if phase == .pause { countdown = min(countdown, 0.5) }
+        guard phase == .pause else { return }
+        // Prima del buio il tremolio si vede comunque: e' l'avviso.
+        let last = tasting == nil && wave == Darkness.blackout(level) - 1
+        countdown = min(countdown, last ? Darkness.warning : 0.5)
     }
 
     /// Un colpo gia' partito. `cover` e' la distanza del primo ostacolo della stanza.
@@ -232,18 +266,24 @@ public struct GhostMatch: Sendable {
         let kind = horde.slots[slot]?.kind ?? .shroud
         let killed = horde.hit(slot, damage: damage, head: head)
         // I fantasmini rendono poco: a prezzo pieno converrebbe lasciar vivo il rosso e raccogliere.
-        if paid.insert(slot).inserted { money += kind == .mini ? 2 : 10 }
+        if paid.insert(slot).inserted { money += Self.reward(hit: kind) }
         if killed {
             kills += 1
             tally.kill(kind, head: head)
-            switch kind {
-            case .shroud: money += 60 + (head ? 40 : 0)
-            case .screamer: money += 85 + (head ? 40 : 0)
-            case .crimson: money += 200 + (head ? 40 : 0)
-            case .mini: money += 10
-            }
+            money += Self.reward(kill: kind) + (head && kind != .mini ? 40 : 0)
         }
         return Hit(slot: slot, point: point, head: head, killed: killed)
+    }
+
+    static func bonus(_ wave: Int) -> Int { 100 + 25 * wave }
+    static func reward(hit kind: GhostKind) -> Int { kind == .mini ? 2 : 10 }
+    static func reward(kill kind: GhostKind) -> Int {
+        switch kind {
+        case .shroud: 60
+        case .screamer: 85
+        case .crimson: 200
+        case .mini: 10
+        }
     }
 
     public mutating func buy(_ kind: WeaponKind, dropping: WeaponKind? = nil) -> Arsenal.Purchase {

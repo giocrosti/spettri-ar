@@ -11,6 +11,8 @@ protocol WorldQueries: AnyObject {
     /// La superficie inquadrata per scegliere un punto della stanza, anche dove non copre nessuno.
     func surveyed(origin: SIMD3<Float>, direction: SIMD3<Float>, length: Float) -> Float?
     func floorHeight(below point: SIMD3<Float>) -> Float?
+    /// Dove finisce un colpo e come e' girata la superficie, per appoggiarci il foro.
+    func struck(origin: SIMD3<Float>, direction: SIMD3<Float>, length: Float) -> (distance: Float, normal: SIMD3<Float>)?
 }
 
 extension WorldQueries {
@@ -84,6 +86,16 @@ final class ARWorldQueries: WorldQueries {
     func raycast(origin: SIMD3<Float>, direction: SIMD3<Float>, length: Float) -> Float? {
         scene.raycast(origin: origin, direction: direction, length: length,
                       query: .nearest, mask: .sceneUnderstanding, relativeTo: nil).first?.distance
+    }
+
+    func struck(origin: SIMD3<Float>, direction: SIMD3<Float>, length: Float) -> (distance: Float, normal: SIMD3<Float>)? {
+        let mesh = scene.raycast(origin: origin, direction: direction, length: length,
+                                 query: .nearest, mask: .sceneUnderstanding, relativeTo: nil).first
+        guard let distance = CoverDepth.nearest(mesh: mesh?.distance, depth: depth?.range(direction), length: length) else { return nil }
+        // Il sensore vede qualcosa che nella mappa non c'e': il verso non si sa, vale quello di chi spara.
+        guard let mesh, distance >= mesh.distance - 0.05, simd_length(mesh.normal) > 0.5 else { return (distance, -direction) }
+        let normal = simd_normalize(mesh.normal)
+        return (distance, simd_dot(normal, direction) > 0 ? -normal : normal)
     }
 
     func surveyed(origin: SIMD3<Float>, direction: SIMD3<Float>, length: Float) -> Float? {

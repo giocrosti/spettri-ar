@@ -44,7 +44,10 @@ public struct WaveRules: Sendable {
         case .hard: start = (44, 0.16, 0.95, 0.035, 1.45, 0.50, 30, 5, 2, 3, 1, 3, 6, 1.9)
         case .nightmare: start = (60, 0.20, 1.15, 0.040, 1.60, 0.42, 34, 6, 2.5, 4, 2, 2, 4, 1.4)
         }
-        count = min(36, Int(start.count + start.more * step))
+        // Quando salta la luce, meno fantasmi e piu' lenti: si impara a usare la torcia.
+        let blackout = wave == Darkness.blackout(level)
+        let full = min(36, Int(start.count + start.more * step))
+        count = blackout ? Int((Float(full) * 0.75).rounded()) : full
         crowd = min(GhostHorde.crowd, start.crowd + max(1, wave) / 3)
         attackers = min(4, start.attackers + Int(step) / 4)
         screamersAtOnce = 1 + wave / 7
@@ -56,7 +59,7 @@ public struct WaveRules: Sendable {
         screamSpeed = min(4.5, 3 + 0.1 * step)
         var tuning = GhostTuning()
         tuning.health = start.health * (1 + start.growth * step)
-        tuning.speed = Self.calm * min(start.limit, start.speed + start.pace * step)
+        tuning.speed = Self.calm * min(start.limit, start.speed + start.pace * step) * (blackout ? 0.9 : 1)
         tuning.windup = max(0.3, start.windup - 0.012 * step)
         tuning.slapDamage = start.slap
         tuning.emergeDuration = max(1.2, 1.9 - 0.07 * step)
@@ -136,8 +139,11 @@ public struct GhostHorde: Sendable {
     private var hush: Float = 0
     private var spawned = 0
     private var miniRest: Float = 0
+    /// Secondi prima che entri il primo.
+    private var delay: Float
 
-    public init(gates: [GhostGate], rules: WaveRules, first: Int = 0) {
+    public init(gates: [GhostGate], rules: WaveRules, first: Int = 0, delay: Float = 0) {
+        self.delay = delay
         self.gates = gates
         self.rules = rules
         waiting = gates.isEmpty ? [] : rules.lineup
@@ -225,6 +231,7 @@ public struct GhostHorde: Sendable {
     }
 
     private mutating func admit(_ dt: Float) {
+        guard delay <= 0 else { delay -= dt; return }
         for gate in gates.indices { sinceEntry[gate] += dt }
         // Tocca a chi non fa entrare nessuno da piu' tempo. Scorrendoli sempre dal primo, a stanza piena
         // ogni posto che si liberava andava a lui, e gli altri ingressi restavano deserti.

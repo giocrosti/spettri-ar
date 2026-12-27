@@ -7,6 +7,7 @@ struct WeaponsScreen: View {
     @State private var chosen: WeaponKind?
     @State private var asking = false
     @State private var shopping = false
+    @State private var tasting = false
 
     private var profile: PlayerProfile { store.profile }
     /// Prima quelle che si hanno, poi quelle da sbloccare, dalla piu' vicina.
@@ -31,6 +32,7 @@ struct WeaponsScreen: View {
             }
         }
         .navigationDestination(isPresented: $shopping) { SoulShopScreen() }
+        .navigationDestination(isPresented: $tasting) { GhostTrialScreen(virtual: true, tasting: kind) }
         .onAppear { if chosen == nil { chosen = kinds[0] } }
     }
 
@@ -81,11 +83,13 @@ struct WeaponsScreen: View {
                 VStack(spacing: 9) { ForEach(WeaponTrait.sheet(kind)) { trait in line(trait) } }.frame(width: 180)
             }
             .padding(16).background(Theme.panel, in: RoundedRectangle(cornerRadius: 18))
-            Text(kind == .p9 ? tr("È sempre con te, dall’inizio della partita.", "Always with you, from the start of the match.")
-                 : open ? tr("La trovi nelle casse a \(GhostShop.price(kind).grouped) ossa: le lasciano i fantasmi.", "Find it in crates for \(GhostShop.price(kind).grouped) bones, dropped by ghosts.")
-                 : tr("Sbloccala una volta: poi la trovi in tutte le casse.", "Unlock it once and it shows up in every crate."))
+            Text(kind == .p9 ? tr("È sempre con te, dall’inizio della partita.", "Always with you, from the start of the match.") : cost)
                 .font(.subheadline).foregroundStyle(.white.opacity(0.75)).lineLimit(1).minimumScaleFactor(0.7)
-            Group {
+            HStack(spacing: 10) {
+                if !open {
+                    Button { tasting = true } label: { WideLabel(title: tr("Prova 60 s", "Try 60 s"), icon: "scope", strong: false) }
+                        .accessibilityIdentifier("weapon.taste")
+                }
                 if open {
                     NavigationLink { StyleScreen(weapon: kind) } label: { WideLabel(title: tr("Cambia colore", "Change colour"), icon: "paintbrush.fill", strong: false) }
                         .accessibilityIdentifier("weapon.paint")
@@ -98,6 +102,13 @@ struct WeaponsScreen: View {
                 }
             }.buttonStyle(SteadyButtonStyle())
         }
+    }
+
+    /// Quanto costa in partita e quando ci si arriva: sbloccare un'arma senza saperlo era una sorpresa.
+    private var cost: String {
+        let price = GhostShop.price(kind).grouped
+        guard let wave = GhostEconomy.usual[kind] else { return tr("Nelle casse costa \(price) ossa.", "It costs \(price) bones in crates.") }
+        return tr("Nelle casse costa \(price) ossa: di solito ci arrivi dopo l’ondata \(wave).", "It costs \(price) bones in crates: you usually get there after wave \(wave).")
     }
 
     private func line(_ trait: WeaponTrait) -> some View {

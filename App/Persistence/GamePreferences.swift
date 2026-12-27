@@ -16,6 +16,7 @@ final class GamePreferences: ObservableObject {
     @Published var audioInSilentMode: Bool { didSet { save(audioInSilentMode, "audioInSilentMode") } }
     @Published var spatialAudioEnabled: Bool { didSet { save(spatialAudioEnabled, "spatialAudioEnabled") } }
     @Published var effectsVolume: Double { didSet { save(effectsVolume, "effectsVolume") } }
+    @Published var musicVolume: Double { didSet { save(musicVolume, "musicVolume") } }
     @Published var ambientVolume: Double { didSet { save(ambientVolume, "ambientVolume") } }
     @Published var graphicsProfile: GraphicsProfile { didSet { save(graphicsProfile.rawValue, "graphicsProfile") } }
     @Published var automaticReload: Bool { didSet { save(automaticReload, "automaticReload") } }
@@ -46,6 +47,7 @@ final class GamePreferences: ObservableObject {
         audioInSilentMode = defaults.object(forKey: "VectorAR.audioInSilentMode") as? Bool ?? true
         spatialAudioEnabled = defaults.object(forKey: "VectorAR.spatialAudioEnabled") as? Bool ?? true
         effectsVolume = min(1, max(0, defaults.object(forKey: "VectorAR.effectsVolume") as? Double ?? 0.7))
+        musicVolume = min(1, max(0, defaults.object(forKey: "VectorAR.musicVolume") as? Double ?? 0.5))
         ambientVolume = min(1, max(0, defaults.object(forKey: "VectorAR.ambientVolume") as? Double ?? 0.25))
         graphicsProfile = GraphicsProfile(rawValue: defaults.string(forKey: "VectorAR.graphicsProfile") ?? "") ?? .balanced
         automaticReload = defaults.object(forKey: "VectorAR.automaticReload") as? Bool ?? true

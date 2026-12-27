@@ -25,6 +25,16 @@ enum ParticleVisuals {
         return emitter
     }
 
+    /// Polvere d'intonaco: non luce, quindi copre invece di sommarsi.
+    static func dust() -> ParticleEmitterComponent {
+        var emitter = sparks(color: .gray, size: 0.030, speed: 0.42, lifetime: 0.55)
+        emitter.mainEmitter.blendMode = .alpha
+        emitter.mainEmitter.sizeMultiplierAtEndOfLifespan = 3
+        let grey = UIColor(red: 0.74, green: 0.71, blue: 0.66, alpha: 1)
+        emitter.mainEmitter.color = .evolving(start: .single(grey.withAlphaComponent(0.55)), end: .single(grey.withAlphaComponent(0)))
+        return emitter
+    }
+
     static func burst(_ template: ParticleEmitterComponent, count: Int, on entity: Entity) {
         guard count > 0 else { return }
         var emitter = template
@@ -56,6 +66,9 @@ final class GameEffects {
     private var debris: DebrisPool?
     private var nextBeam = 0
     private var nextBurst = 0
+    private lazy var plasterDust = ParticleVisuals.dust()
+    private lazy var chipSparks = ParticleVisuals.sparks(color: .systemOrange, size: 0.009, speed: 1.5, lifetime: 0.22)
+    private var lastChip = -1.0
 
     func connect(_ view: ARView) {
         guard self.view !== view else { return }
@@ -65,6 +78,8 @@ final class GameEffects {
         _ = enemySparks
         _ = hitSparks
         _ = explosionSparks
+        _ = plasterDust
+        _ = chipSparks
         beams = (0..<20).map { _ in BeamSlot(view: view, pulseMesh: pulseMesh) }
         bursts = (0..<16).map { _ in BurstSlot(view: view, pulseMesh: pulseMesh, waveMesh: waveMesh) }
         debris = DebrisPool(view: view)
@@ -134,6 +149,23 @@ final class GameEffects {
         if destroyed && !reduced && tuning.particleLimit >= 4 {
             debris?.scatter(at: point, count: min(8, max(4, tuning.particleLimit / 2)))
         }
+    }
+
+    /// Il segno di un colpo a vuoto: polvere e qualche scintilla. Con la minigun ne bastano meta'.
+    func chip(at point: SIMD3<Float>, normal: SIMD3<Float>, glass: Bool) {
+        let now = ProcessInfo.processInfo.systemUptime
+        guard view != nil, !bursts.isEmpty, !reduced, now - lastChip > 0.08,
+              point.x.isFinite, point.y.isFinite, point.z.isFinite else { return }
+        lastChip = now
+        let slot = bursts[nextBurst]
+        nextBurst = (nextBurst + 1) % bursts.count
+        slot.chip(at: point + normal * 0.03, sparks: chipSparks, dust: glass ? nil : plasterDust)
+    }
+
+    /// La prima particella costa uno scatto: la si fa partire prima che serva, dove non si nota.
+    func warm(at point: SIMD3<Float>) {
+        guard view != nil, let slot = bursts.last else { return }
+        slot.chip(at: point, sparks: chipSparks, dust: plasterDust, count: 1)
     }
 
     func clear() {
@@ -245,6 +277,7 @@ private final class BurstSlot {
     let anchor = AnchorEntity(world: SIMD3<Float>.zero)
     private let root = Entity()
     private let particles = Entity()
+    private let dust = Entity()
     private let flash: ModelEntity
     private let wave: ModelEntity
     private var generation = 0
@@ -259,6 +292,7 @@ private final class BurstSlot {
         root.addChild(flash)
         root.addChild(wave)
         root.addChild(particles)
+        root.addChild(dust)
         anchor.addChild(root)
         view.scene.addAnchor(anchor)
         anchor.isEnabled = false
@@ -299,11 +333,27 @@ private final class BurstSlot {
         }
     }
 
+    func chip(at point: SIMD3<Float>, sparks: ParticleEmitterComponent, dust cloud: ParticleEmitterComponent?, count: Int = 5) {
+        hide()
+        let current = generation
+        root.position = point
+        flash.isEnabled = false
+        wave.isEnabled = false
+        anchor.isEnabled = true
+        ParticleVisuals.burst(sparks, count: count, on: particles)
+        if let cloud { ParticleVisuals.burst(cloud, count: count, on: dust) }
+        Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(700))
+            if let self, self.generation == current { self.hide() }
+        }
+    }
+
     func hide() {
         generation += 1
         flash.stopAllAnimations(recursive: false)
         wave.stopAllAnimations(recursive: false)
         particles.components.remove(ParticleEmitterComponent.self)
+        dust.components.remove(ParticleEmitterComponent.self)
         anchor.isEnabled = false
     }
 }

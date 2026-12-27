@@ -28,7 +28,8 @@ final class GhostMatchTests: XCTestCase {
             XCTAssertFalse(before.lineup.contains(.screamer))
             for wave in 2...25 {
                 let rules = WaveRules(level: level, wave: wave)
-                XCTAssertGreaterThanOrEqual(rules.count, before.count)
+                // L'ondata in cui salta la luce e' piu' leggera apposta.
+                if wave != Darkness.blackout(level) { XCTAssertGreaterThanOrEqual(rules.count, before.count) }
                 XCTAssertGreaterThanOrEqual(rules.crowd, before.crowd)
                 XCTAssertGreaterThan(rules.tuning(.shroud).health, before.tuning(.shroud).health)
                 XCTAssertLessThanOrEqual(rules.crowd, GhostHorde.crowd)
@@ -272,17 +273,17 @@ final class GhostMatchTests: XCTestCase {
         XCTAssertEqual(arsenal.current.kind, .m45)
         XCTAssertEqual(arsenal.buy(.m45, money: &money), .full)
         XCTAssertEqual(arsenal.buy(.ar556, money: &money), .bought)
-        XCTAssertEqual(money, 6_550)
+        XCTAssertEqual(money, 7_250)
         // Terza arma: bisogna dire quale lasciare, e la pistola di partenza non si lascia.
         XCTAssertEqual(arsenal.buy(.ak762, money: &money), .needsRoom)
         XCTAssertEqual(arsenal.buy(.ak762, dropping: .p9, money: &money), .needsRoom)
         XCTAssertEqual(arsenal.buy(.ak762, dropping: .smg9, money: &money), .needsRoom)
-        XCTAssertEqual(money, 6_550)
+        XCTAssertEqual(money, 7_250)
         XCTAssertEqual(arsenal.upgrade(.ar556, with: .quickMagazine, money: &money), .bought)
-        XCTAssertEqual(money, 6_550 - 1_350)
+        XCTAssertEqual(money, 7_250 - 1_000)
         // Torna il 30% dell'arma e del suo pezzo, e vale gia' per pagare la nuova.
         XCTAssertEqual(arsenal.buy(.ak762, dropping: .ar556, money: &money), .bought)
-        XCTAssertEqual(money, 6_550 - 1_350 + (2_700 + 1_350) * 3 / 10 - 3_300)
+        XCTAssertEqual(money, 7_250 - 1_000 + (2_000 + 1_000) * 3 / 10 - 2_300)
         XCTAssertEqual(arsenal.weapons.map(\.kind), [.p9, .m45, .ak762])
         money = GhostShop.price(.lx1) - GhostShop.refund(.m45, upgrades: []) - 1
         XCTAssertEqual(arsenal.buy(.lx1, dropping: .m45, money: &money), .tooExpensive)
@@ -327,8 +328,8 @@ final class GhostMatchTests: XCTestCase {
         var money = 100
         XCTAssertEqual(arsenal.upgrade(.p9, with: .rounds, money: &money), .tooExpensive)
         money = 20_000
-        // Un AK con tutti i pezzi costa quanto due volte e mezzo prima.
-        XCTAssertEqual(WeaponUpgrade.available(.ak762).reduce(3_300) { $0 + GhostShop.price($1, on: .ak762) }, 12_700)
+        // Un AK con tutti i pezzi: quasi quattro volte l'arma nuda.
+        XCTAssertEqual(WeaponUpgrade.available(.ak762).reduce(2_300) { $0 + GhostShop.price($1, on: .ak762) }, 8_900)
         XCTAssertEqual(arsenal.upgrade(.ar556, with: .rounds, money: &money), .full)
         XCTAssertEqual(money, 20_000)
         XCTAssertEqual(arsenal.upgrade(.p9, with: .extendedMagazine, money: &money), .bought)
