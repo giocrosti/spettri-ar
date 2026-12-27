@@ -1,4 +1,4 @@
-# SPETTRI AR 0.13.0
+# SPETTRI AR 0.14.0
 
 Copia separata di VECTOR AR (da `f7de77c`), repository `giocrosti/spettri-ar`. Bundle `it.spettriar.game`: si installa accanto all'originale. Target e scheme si chiamano ancora `VectorAR`.
 
@@ -13,6 +13,12 @@ Scansione di una stanza o della casa intera, piu' mappe salvate con nome, pianta
 - `Core/.../HouseMesh.swift`, `FloorPlan.swift`, `HouseRoutes.swift`: mesh della casa a tessere, pianta, strade verso il giocatore; `HouseLinks.swift`: varchi dove la mappa e' spezzata; `HouseCover.swift`: che cosa nasconde i fantasmi e ferma i colpi. `App/House`: elenco delle mappe (`Mappe/<id>`, la casa della 0.9.0 si sposta da sola), editor di ingressi e casse, occlusione. I fantasmi lontani e non visti seguono la strada piu' breve; in vista valgono le regole complete.
 - Armi: modelli CC BY 4.0 (`Resources/LICENZE.md`, crediti in Impostazioni). `Scripts/build_weapons.py` (dentro Blender) li gira, li divide e aggiunge i pezzi; `pack_weapons.py` toglie i marchi e scrive gli USDZ; `draw_weapons.py` (Blender) disegna il negozio. Gli originali stanno in `Build/armi`, fuori da git. `generate_hands.py`: mani e loro posto sulle armi.
 - `App/Ghost`: resa, ingressi, casse, onde, partita, schermate, misure di fluidita'.
+
+- Buio: `Core/.../Darkness.swift` dice luce, torcia, lampi e tremolio; sta dentro `GhostMatch.darkness`. `App/Ghost/DarkRoom.swift` e `Dark.metal` scuriscono l'immagine finita (`renderCallbacks.postProcess`) con la profondita' della scena, e lasciano accesi occhi e segni. Sotto 40 fps per 12 secondi, e sempre nel simulatore, si passa a una sfumatura SwiftUI (`DarkFeed`, `DarkOverlay`). Il riepilogo di fine partita dice i millisecondi della scheda grafica, se la profondita' manca e se si e' passati alla sfumatura.
+- Danno e colpi: `DamageCompass.swift` (lato del danno, tipo di superficie, 24 fori, usura del fantasma), `HoleVisual.swift`, `GameEffects.chip`.
+- Audio: `GhostScore.swift` (musica e battito), voci con varianti in `GameAudio`, file da `Scripts/make_ghost_audio.py`. Le registrazioni vere sono ancora da mettere: `Docs/suoni-da-registrare.md`.
+- Prova di un'arma: `GhostMatch.taste`, aperta dall'armeria con `GhostTrialScreen(virtual: true, tasting:)`; non versa anime e non fa buio.
+- Icona: `Scripts/draw_icon.py`, tre versioni (chiara, scura, colorata).
 
 ## Negozio e menu
 

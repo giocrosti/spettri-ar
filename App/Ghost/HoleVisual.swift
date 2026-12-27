@@ -74,7 +74,8 @@ final class HoleVisual {
         return UIGraphicsImageRenderer(size: CGSize(width: side, height: side), format: format).image { renderer in
             let canvas = renderer.cgContext
             canvas.translateBy(x: side / 2, y: side / 2)
-            func blob(_ radius: CGFloat, _ rough: CGFloat, _ color: UIColor) {
+            // Una chiusura e non una funzione: cosi' resta sul MainActor, come `random`.
+            let blob: (CGFloat, CGFloat, UIColor) -> Void = { radius, rough, color in
                 canvas.setFillColor(color.cgColor)
                 for corner in 0..<22 {
                     let angle = CGFloat(corner) / 22 * 2 * .pi, reach = radius * (1 - rough * random())

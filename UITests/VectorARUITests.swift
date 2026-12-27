@@ -241,6 +241,55 @@ final class VectorARUITests: XCTestCase {
         for step in 1...3 { capture("Fantasmini \(step)") }
     }
 
+    /// La quinta ondata: salta la luce, si accende la torcia, e chi colpisce si capisce da che lato.
+    @MainActor
+    func testLightsOut() {
+        let app = play(["-LateWave"])
+        defer { XCUIDevice.shared.orientation = .portrait }
+        let dark = app.descendants(matching: .any)["ghost.dark"]
+        XCTAssertTrue(dark.waitForExistence(timeout: 30))
+        capture("Penombra")
+        let torch = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value CONTAINS 'torcia'"), object: dark)
+        XCTAssertEqual(XCTWaiter.wait(for: [torch], timeout: 60), .completed)
+        capture("Torcia")
+        let fire = app.descendants(matching: .any)["ghost.fire"]
+        fire.press(forDuration: 0.1)
+        capture("Foro nella parete")
+        for step in 1...3 {
+            Thread.sleep(forTimeInterval: 4)
+            capture("Buio \(step)")
+        }
+        if app.descendants(matching: .any)["ghost.hurt"].waitForExistence(timeout: 60) { capture("Colpito") }
+        for step in 1...4 {
+            fire.press(forDuration: 0.1)
+            capture("Colpo a segno \(step)")
+        }
+    }
+
+    /// Un'arma da sbloccare si prova per un minuto, e alla fine si torna all'armeria.
+    @MainActor
+    func testTryAWeaponBeforeUnlocking() {
+        let app = launch(["-FreshProfile", "-GhostTest"])
+        app.press("home.weapons")
+        XCTAssertTrue(app.buttons["weapon.sg12"].waitForExistence(timeout: 10))
+        app.swipeInArmory(to: "weapon.sg12")
+        app.press("weapon.sg12")
+        XCTAssertTrue(app.buttons["weapon.taste"].waitForExistence(timeout: 5))
+        capture("Armeria con la prova")
+        app.press("weapon.taste")
+        let wave = app.staticTexts["ghost.wave"]
+        let running = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS 'Prova'"), object: wave)
+        XCTAssertEqual(XCTWaiter.wait(for: [running], timeout: 40), .completed)
+        XCTAssertFalse(app.buttons["ghost.backpack"].exists)
+        XCTAssertTrue(app.staticTexts["ghost.weapon"].label.contains("SG"))
+        capture("Prova dell'arma")
+        let back = app.buttons["taste.back"]
+        XCTAssertTrue(back.waitForExistence(timeout: 150))
+        capture("Prova finita")
+        app.press("taste.back")
+        XCTAssertTrue(app.buttons["weapon.taste"].waitForExistence(timeout: 15))
+    }
+
     /// Le armi grosse, una per volta: si comprano a gioco fermo e si guardano in mano.
     @MainActor
     func testNewWeaponsInHand() {
