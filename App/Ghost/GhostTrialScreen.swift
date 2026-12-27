@@ -106,7 +106,8 @@ struct GhostTrialScreen: View {
                 .frame(width: 168, height: 168).rotationEffect(turn).shadow(color: .black, radius: 3)
         }
         .accessibilityElement().accessibilityLabel(tr("Colpito", "Hit")).accessibilityIdentifier("ghost.hurt")
-        .accessibilityValue("\(Int(turn.degrees.rounded()))")
+        // Vuoto quando non si vede: la prova automatica trova anche quello che e' trasparente.
+        .accessibilityValue(slapFlash > 0 ? "\(Int(turn.degrees.rounded()))°" : "")
     }
 
     private var top: some View {

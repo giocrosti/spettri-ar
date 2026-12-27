@@ -259,7 +259,8 @@ final class VectorARUITests: XCTestCase {
             Thread.sleep(forTimeInterval: 4)
             capture("Buio \(step)")
         }
-        XCTAssertTrue(app.descendants(matching: .any)["ghost.hurt"].waitForExistence(timeout: 150))
+        let hurt = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value CONTAINS '°'"), object: app.descendants(matching: .any)["ghost.hurt"])
+        XCTAssertEqual(XCTWaiter.wait(for: [hurt], timeout: 300), .completed)
         capture("Colpito")
         for step in 1...4 {
             fire.press(forDuration: 0.1)
