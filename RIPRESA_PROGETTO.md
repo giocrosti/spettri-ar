@@ -24,7 +24,7 @@ Sotto aggiungi quello che vuoi cambiare, e gli screenshot dal telefono: quelli v
 ## Punto di ripresa: 27 dicembre 2026
 
 - Ultima versione: **0.14.0**, build 16 (buio e torcia, prezzi, audio, impatto, icona). Contiene 0.12.2 e 0.13.0.
-- **L'utente non ha ancora provato nessuna versione dopo la 0.12.1**: AltStore si ferma con l'errore -20970 di Apple ([GUIDA_ALTSTORE.md](GUIDA_ALTSTORE.md)). Il 27 dicembre ha chiesto di passare a TestFlight: si parte dall'iscrizione, che puo' fare solo l'utente ([GUIDA_TESTFLIGHT.md](GUIDA_TESTFLIGHT.md)).
+- **L'utente non ha ancora provato nessuna versione dopo la 0.12.1**: AltStore si ferma con l'errore -20970 di Apple ([GUIDA_ALTSTORE.md](GUIDA_ALTSTORE.md)). TestFlight e' pronto ([GUIDA_TESTFLIGHT.md](GUIDA_TESTFLIGHT.md)) ma in pausa: il 27 dicembre l'utente ha deciso di non pagare ancora i 99 dollari ad Apple. Non riproporlo finche' non ne riparla. Fino ad allora si resta su AltStore.
 - I suoni dei fantasmi sono sintetici, in attesa del suo consenso a scaricare le registrazioni CC0 in [Docs/suoni-da-registrare.md](Docs/suoni-da-registrare.md).
 - Poi, una alla volta: 0.15 (mappa a mano, avvio rapido) e 0.16 (La notte col boss, iCloud).
 
