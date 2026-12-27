@@ -18,6 +18,10 @@ I file WAV di questa sezione sono stati sintetizzati appositamente per VECTOR AR
 
 `SoundDesign.swift` conserva la sintesi deterministica di riserva per tutti i segnali.
 
+## Suoni dei fantasmi, del buio e musica
+
+Sintesi originale del progetto, da `Scripts/make_ghost_audio.py`: voci (`ghostMoan`, `ghostAttack`, `ghostDeath`, `ghostInhale`, `ghostScream`, `crimsonMoan`, `crimsonCast`, `miniGiggle`), `miniLand`, `lampFlicker`, `lampSwitch`, `torchClick`, colpi a vuoto (`impactWall`, `impactWood`, `impactGlass`), `banished` e le due tracce di musica (`ghostTension`, `ghostFight`). Nessuna registrazione di terzi. Se una viene sostituita con una registrazione, va scritta qui con autore, pagina e licenza.
+
 ## Campioni delle armi e dei meccanismi · Fase 4
 
 I campioni `<segnale>_1.wav`, `<segnale>_2.wav`, `<segnale>_3.wav` sono varianti PCM stereo, 16 bit, 44.100 Hz. I campioni registrati derivano dalle anteprime MP3 CC0 delle fonti qui elencate. Le modifiche consistono in ritaglio del singolo evento, dissolvenze, normalizzazione, equalizzazione e variazione di velocità. Le varianti LX1, LXC e charging sono sintesi originali del progetto. Tutti i nuovi WAV sono riproducibili tramite `Scripts/prepare_weapon_audio.py`.

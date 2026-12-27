@@ -201,9 +201,10 @@ public enum SoundDesign {
         default: return nil
         }
         // Le varianti cambiano altezza, durata e forma della bocca: la sola altezza sembrerebbe un nastro accelerato.
-        let shift = [1, 0.88, 1.13, 0.95][abs(variant) % 4], mouth = [1, 1.12, 0.93, 1.06][abs(variant) % 4]
-        profile.pitch *= shift
-        profile.duration *= [1, 1.14, 0.9, 1.05][abs(variant) % 4]
+        let shifts: [Double] = [1, 0.88, 1.13, 0.95], mouths: [Double] = [1, 1.12, 0.93, 1.06], lengths: [Double] = [1, 1.14, 0.9, 1.05]
+        let mouth = mouths[abs(variant) % 4]
+        profile.pitch *= shifts[abs(variant) % 4]
+        profile.duration *= lengths[abs(variant) % 4]
         profile.low *= mouth
         profile.high *= mouth
         // La risatina e' una voce spezzata in tanti "ih".
@@ -246,13 +247,18 @@ public enum SoundDesign {
     private static func loop(for cue: SoundCue, sampleRate: Int) -> [Float] {
         if cue == .ghostTension || cue == .ghostFight {
             // Riserva della musica vera (`Scripts/compose_music.py`): un bordone, e sopra un battito.
-            return (0..<(sampleRate * 8)).map { index in
+            return (0..<(sampleRate * 8)).map { (index: Int) -> Float in
                 let t = Double(index) / Double(sampleRate)
-                guard cue == .ghostFight else {
-                    return Float(0.16 * sin(2 * .pi * 55 * t) * (0.7 + 0.3 * sin(2 * .pi * t / 8)) + 0.07 * sin(2 * .pi * 58.25 * t))
+                let turn = 2 * Double.pi * t
+                if cue == .ghostTension {
+                    let swell: Double = 0.7 + 0.3 * sin(turn / 8)
+                    let low: Double = 0.16 * sin(55 * turn) * swell
+                    let high: Double = 0.07 * sin(58.25 * turn)
+                    return Float(low + high)
                 }
                 let beat = (t * 2).truncatingRemainder(dividingBy: 1)
-                return Float(0.30 * sin(2 * .pi * 62 * t) * min(1, beat * 60) * exp(-9 * beat))
+                let envelope: Double = min(1, beat * 60) * exp(-9 * beat)
+                return Float(0.30 * sin(62 * turn) * envelope)
             }
         }
         if cue == .ambient || cue == .musicTension {
